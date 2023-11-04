@@ -195,7 +195,11 @@ exec --no-startup-id udiskie --automount --notify --tray
 
 # Set floating (nontiling) for special apps
 for_window [class="Pavucontrol" instance="pavucontrol"] floating enable
-for_window [floating_from="user"] border pixel 4
+
+
+for_window [workspace="5"] floating enable
+
+focus_follows_mouse no
 
 ######################################
 # color settings for bar and windows #
