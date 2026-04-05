@@ -3,3 +3,6 @@
 .autoenv.zsh
 
 **/.claude/settings.local.json
+
+uv.lock
+
