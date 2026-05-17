@@ -6,3 +6,12 @@
 
 uv.lock
 
+
+.claude/
+.cursorrules
+.mcp.json
+.opencode.json
+.windsurfrules
+GEMINI.md
+
+graphify-out/
