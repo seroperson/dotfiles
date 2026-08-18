@@ -1,0 +1,98 @@
+# Pi-native adaptation of Starship's Catppuccin Powerline preset.
+format = "[](red)$brand$model[](bg:peach fg:red)$directory[](bg:yellow fg:peach)$git_worktree$git_status[](fg:yellow bg:green)$thinking[](fg:green bg:sapphire)$context$extension_status"
+palette = "catppuccin_mocha"
+
+[brand]
+format = "[ $symbol ]($style)"
+symbol = ""
+style = "fg:crust bg:red bold"
+
+[model]
+format = "[$model ]($style)"
+symbol = ""
+style = "fg:crust bg:red bold"
+
+[directory]
+format = "[ $path ]($style)"
+symbol = ""
+style = "fg:crust bg:peach bold"
+truncation_length = 3
+truncation_symbol = "…/"
+
+# the branch is already in herdr's sidebar; the linked worktree is what this
+# footer can't get from elsewhere. Same rule as claude/statusline.py - shown
+# only inside a linked worktree, labelled with the checkout's directory name
+[git_worktree]
+format = "[ $symbol $name ]($style)"
+symbol = ""
+style = "fg:crust bg:yellow bold"
+
+[git_status]
+format = "[$all_status$ahead_behind ]($style)"
+style = "fg:crust bg:yellow bold"
+
+[thinking]
+format = "[ $symbol $level ]($style)"
+symbol = "󰔟"
+style = "fg:crust bg:green bold"
+
+[context]
+format = "[ $symbol $percentage ](fg:crust bg:sapphire bold)"
+symbol = "󰍛"
+
+# plan quota, published by pi/extensions/zai-usage.ts. An empty icon keeps the
+# default 🔌 out; the text itself paints both quota columns (5h lavender, week
+# mauve) and the footer's end cap with raw SGR codes (pi statuses are plain
+# strings and one style covers every status), so there is no padding here and
+# the root format above carries no cap of its own
+[extension_status]
+format = "[$statuses]($style)"
+style = "fg:crust bg:sapphire bold"
+
+[extension_status.icons]
+zai-usage = ""
+
+[[context.display]]
+threshold = 0
+style = "sapphire"
+hidden = false
+
+[palettes.catppuccin_mocha]
+red = "#f38ba8"
+peach = "#fab387"
+yellow = "#f9e2af"
+green = "#a6e3a1"
+sapphire = "#74c7ec"
+lavender = "#b4befe"
+mauve = "#cba6f7"
+crust = "#11111b"
+
+[palettes.catppuccin_frappe]
+red = "#e78284"
+peach = "#ef9f76"
+yellow = "#e5c890"
+green = "#a6d189"
+sapphire = "#85c1dc"
+lavender = "#babbf1"
+mauve = "#ca9ee6"
+crust = "#232634"
+
+[palettes.catppuccin_latte]
+red = "#d20f39"
+peach = "#fe640b"
+yellow = "#df8e1d"
+green = "#40a02b"
+sapphire = "#209fb5"
+lavender = "#7287fd"
+mauve = "#8839ef"
+crust = "#dce0e8"
+
+[palettes.catppuccin_macchiato]
+red = "#ed8796"
+peach = "#f5a97f"
+yellow = "#eed49f"
+green = "#a6da95"
+sapphire = "#7dc4e4"
+lavender = "#b7bdf8"
+mauve = "#c6a0f6"
+crust = "#181926"

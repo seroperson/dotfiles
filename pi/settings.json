@@ -1,0 +1,30 @@
+{
+  "defaultProvider": "zai",
+  "defaultModel": "glm-5.3",
+  "skills": [
+    "~/.claude/skills"
+  ],
+  "enabledModels": [
+    "zai/*",
+    "deepseek/*"
+  ],
+  "retry": {
+    "provider": {
+      "timeoutMs": 3000000
+    }
+  },
+  "lastChangelogVersion": "0.84.2",
+  "theme": "dark",
+  "packages": [
+    "npm:@narumitw/pi-starship",
+    "npm:@quintinshaw/pi-dynamic-workflows",
+    "npm:pi-web-access"
+  ],
+  "editorPaddingX": 2,
+  "hideThinkingBlock": true,
+  "enableInstallTelemetry": false,
+  "terminal": {
+    "showTerminalProgress": true
+  },
+  "quietStartup": true
+}
