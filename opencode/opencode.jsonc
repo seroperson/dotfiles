@@ -1,0 +1,28 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // opencode looks for ZHIPU_API_KEY, but the key is exported as ZAI_API_KEY to
+  // match the claudexz / piz setup - so point the provider at that var instead.
+  // zai-coding-plan is the global (api.z.ai) coding-plan entry rather than the
+  // mainland zhipuai-coding-plan one, and is the only catalog entry with glm-5.3
+  "provider": {
+    "zai-coding-plan": {
+      // blanks the "Z.AI Coding Plan" label opencode prints beside the model
+      // name; it renders provider.name verbatim (component/prompt/index.tsx:213)
+      "name": "",
+      "options": {
+        "apiKey": "{env:ZAI_API_KEY}"
+      }
+    }
+  },
+
+
+  "model": "zai-coding-plan/glm-5.3",
+  // cheap calls only (title generation and the like), mirroring the
+  // CLAUDE_CODE_SUBAGENT_MODEL split in the claudex* wrappers
+  "small_model": "zai-coding-plan/glm-4.7"
+
+  // deepseek needs no block: it is built in and already reads DEEPSEEK_API_KEY.
+  // ~/.claude/CLAUDE.md and ~/.claude/skills are picked up natively, so long as
+  // no ~/.config/opencode/AGENTS.md exists to outrank them
+}
