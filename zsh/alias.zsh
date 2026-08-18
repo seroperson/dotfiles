@@ -61,7 +61,91 @@ alias g='git'
 
 # {{{ k8s
 
+# The apiserver is only reachable through a tunnel, in one of two shapes:
+#   1. kubevpn running locally  -> a utun* iface + its own temp kubeconfig.
+#   2. kubevpn running elsewhere (e.g. the Windows host) -> an SSH port-forward,
+#      opened on demand below, exposes the apiserver on 127.0.0.1:$KUBEVPN_FWD_PORT.
+#      Connection details come from KUBEVPN_SSH_* in machine-based.zshenv.
+# Keep ~/.kube/kubevpn.yaml pointed at whichever is live so scripts that inherit
+# $KUBECONFIG but never source these aliases reach the cluster too; cleared when
+# nothing is up. The default kubeconfig itself targets a firewalled apiserver.
+KUBEVPN_KUBECONFIG="$HOME/.kube/kubevpn.yaml"
+KUBEVPN_FWD_PORT="${KUBEVPN_FWD_PORT:-6443}"
+
+# Is the apiserver reachable on the local forward port?
+_kubevpn_tunnel_up() { ss -Hltn 2>/dev/null | grep -q "127.0.0.1:${KUBEVPN_FWD_PORT}\b"; }
+
+# Case 2: open the SSH port-forward on demand, detached, if configured
+# (KUBEVPN_SSH_TARGET) and not already up. No-op on machines without it.
+_kubevpn_ensure_tunnel() {
+    [[ -n "$KUBEVPN_SSH_TARGET" ]] || return 1
+    _kubevpn_tunnel_up && return 0
+    local -a opts
+    opts=(-N -L "127.0.0.1:${KUBEVPN_FWD_PORT}:127.0.0.1:${KUBEVPN_FWD_PORT}"
+          -o ServerAliveInterval=15 -o ServerAliveCountMax=3
+          -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+    [[ -n "$KUBEVPN_SSH_PROXY" ]] && opts+=(-o "ProxyCommand=${KUBEVPN_SSH_PROXY}")
+    [[ -n "$KUBEVPN_SSH_KEY" ]]   && opts+=(-i "$KUBEVPN_SSH_KEY")
+    setsid -f ssh "${opts[@]}" "$KUBEVPN_SSH_TARGET" </dev/null >/dev/null 2>&1
+    local i
+    for i in {1..24}; do _kubevpn_tunnel_up && return 0; sleep 0.25; done
+    return 1
+}
+
+_kubevpn_sync_kubeconfig() {
+    # 1. Local kubevpn: symlink its newest temp kubeconfig.
+    local kc=(~/.kubevpn/temp/*_k3s.yaml_*(Nom.))
+    if (( $#kc )) && ip -o link show 2>/dev/null | grep -q 'utun[0-9]'; then
+        ln -sfn "$kc[1]" "$KUBEVPN_KUBECONFIG"
+        return
+    fi
+    # 2. SSH-forwarded apiserver on localhost: derive a kubeconfig from the default
+    #    one, retargeted at the forward, keeping the real host as TLS SNI so the
+    #    cluster cert still verifies.
+    local cfg="$HOME/.kube/config"
+    if [[ -f "$cfg" ]] && _kubevpn_tunnel_up; then
+        local sni="${KUBEVPN_APISERVER_SNI:-$(sed -nE 's#[[:space:]]*server:[[:space:]]*https?://([^:/[:space:]]+).*#\1#p' "$cfg" | head -1)}"
+        sed -E "s#server:[[:space:]]*https?://[^[:space:]]+#server: https://127.0.0.1:${KUBEVPN_FWD_PORT}#" "$cfg" > "$KUBEVPN_KUBECONFIG"
+        if [[ -n "$sni" ]] && ! grep -q 'tls-server-name:' "$KUBEVPN_KUBECONFIG"; then
+            sed -i -E "s#(server: https://127\.0\.0\.1:${KUBEVPN_FWD_PORT})#\1\n    tls-server-name: ${sni}#" "$KUBEVPN_KUBECONFIG"
+        fi
+        chmod 600 "$KUBEVPN_KUBECONFIG"
+        return
+    fi
+    # Nothing up.
+    rm -f "$KUBEVPN_KUBECONFIG"
+}
+
+if is_command_present kubevpn; then
+    # Refresh the symlink after connect/disconnect and point the current shell
+    # (and scripts it spawns) at it, unless KUBECONFIG was set to something else.
+    kubevpn() {
+        command kubevpn "$@"
+        local rc=$?
+        _kubevpn_sync_kubeconfig
+        if [[ -e "$KUBEVPN_KUBECONFIG" && ( -z "$KUBECONFIG" || "$KUBECONFIG" == "$KUBEVPN_KUBECONFIG" ) ]]; then
+            export KUBECONFIG="$KUBEVPN_KUBECONFIG"
+        elif [[ ! -e "$KUBEVPN_KUBECONFIG" && "$KUBECONFIG" == "$KUBEVPN_KUBECONFIG" ]]; then
+            unset KUBECONFIG
+        fi
+        return $rc
+    }
+fi
+
 if is_command_present kubectl; then
+    # Interactive fallback: when KUBECONFIG is unset or points at the (possibly
+    # stale/missing) tunnel config, refresh it and use it if a tunnel is live.
+    kubectl() {
+        if [[ -z "$KUBECONFIG" || "$KUBECONFIG" == "$KUBEVPN_KUBECONFIG" ]]; then
+            _kubevpn_ensure_tunnel
+            _kubevpn_sync_kubeconfig
+            if [[ -e "$KUBEVPN_KUBECONFIG" ]]; then
+                KUBECONFIG="$KUBEVPN_KUBECONFIG" command kubectl "$@"
+                return
+            fi
+        fi
+        command kubectl "$@"
+    }
     alias k='kubectl'
 fi
 
@@ -72,7 +156,76 @@ fi
 
 # }}}
 
-alias claudex="claude --dangerously-skip-permissions"
+# Pinned default model. The [1m] suffix is REQUIRED, not cosmetic: it is what
+# makes Claude Code request the context-1m-2025-08-07 beta (the binary maps that
+# beta to "long_context" and parses the suffix). Without it the window falls back
+# to 200k, and sessions carrying 800k+ of history read as 0% and auto-compact on
+# every startup. Cost of the suffix: it changes the model's cache key, so the
+# first resume of a big session re-reads its history uncached and is slow - that
+# is a one-time rebuild per session, not a recurring cost
+claudex() {
+    ANTHROPIC_MODEL="claude-opus-5[1m]" claude --dangerously-skip-permissions "$@"
+}
+
+# Same, but against DeepSeek's Anthropic-compatible endpoint - a function rather
+# than an alias only because of the env prefix (key lives in machine-based.zshenv).
+# Claude Code assumes 200k for models it doesn't know, so the 1m window both these
+# providers offer has to be declared explicitly or most of it goes unused.
+# ENABLE_PROMPT_CACHING_1H applies to either provider: the 5m cache TTL is the
+# default on third-party endpoints and idle gaps past it re-read the whole context.
+# MCP is left unrestricted so project .mcp.json servers load - the cost is that a
+# custom base URL disables MCP tool search, so tool defs land in the cached prefix
+# where a stdio server reconnecting invalidates everything.
+# The context/subagent overrides go through --settings rather than the env prefix
+# above: settings.json's env block outranks shell exports, and the global one sets
+# a 500k cap and a Claude subagent model that these providers must not inherit
+claudexds() {
+    ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
+    ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY" \
+    ENABLE_PROMPT_CACHING_1H="1" \
+    ANTHROPIC_MODEL="deepseek-v4-pro" \
+    ANTHROPIC_DEFAULT_OPUS_MODEL="deepseek-v4-pro" \
+    ANTHROPIC_DEFAULT_SONNET_MODEL="deepseek-v4-flash" \
+    ANTHROPIC_DEFAULT_HAIKU_MODEL="deepseek-v4-flash" \
+        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"deepseek-v4-flash"}}' \
+               --dangerously-skip-permissions "$@"
+}
+
+# Same again for z.ai's GLM. The long API_TIMEOUT_MS is z.ai's own recommendation -
+# GLM streams slowly enough on long agentic runs to trip the default timeout
+claudexz() {
+    ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic" \
+    ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY" \
+    API_TIMEOUT_MS="3000000" \
+    ENABLE_PROMPT_CACHING_1H="1" \
+    ANTHROPIC_MODEL="glm-5.3" \
+    ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3" \
+    ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7" \
+    ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7" \
+        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' \
+               --dangerously-skip-permissions "$@"
+}
+
+# pi ships deepseek and zai as built-in providers and reads DEEPSEEK_API_KEY /
+# ZAI_API_KEY straight from the environment, so unlike the claudex* wrappers above
+# these only pin the provider/model pair - the rest lives in ~/.pi/agent/settings.json
+pids() {
+    pi --provider deepseek --model deepseek-v4-pro "$@"
+}
+
+piz() {
+    pi --provider zai --model glm-5.3 "$@"
+}
+
+# opencode equivalents. --auto is its --dangerously-skip-permissions: it
+# auto-approves anything not explicitly denied in opencode.jsonc
+ocds() {
+    opencode --auto --model deepseek/deepseek-v4-pro "$@"
+}
+
+ocz() {
+    opencode --auto --model zai-coding-plan/glm-5.3 "$@"
+}
 
 if is_command_present mutt; then
     alias mutt="mutt -F $HOME/.config/mutt/muttrc"
