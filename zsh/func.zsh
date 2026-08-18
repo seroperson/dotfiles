@@ -18,8 +18,12 @@ is_arg_present() {
 
 # {{{ 'is_*_(available|enabled)' functions
 
-is_tmux_enabled() {
-  is_command_present tmux
+is_multiplexer_enabled() {
+  case "$TERMINAL_MULTIPLEXER" in
+    herdr) is_command_present herdr ;;
+    tmux) is_command_present tmux ;;
+    *) return 1 ;;
+  esac
 }
 
 # }}}
@@ -28,6 +32,10 @@ is_tmux_enabled() {
 
 is_in_tmux() {
   is_arg_present "$TMUX"
+}
+
+is_in_herdr() {
+  is_arg_present "$HERDR_ENV"
 }
 
 # }}}

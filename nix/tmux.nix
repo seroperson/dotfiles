@@ -69,6 +69,9 @@ in
       set -g terminal-overrides ",xterm-256color:Tc"
       # allow escape sequence passthrough for terminal image protocols (Sixel, etc)
       set -g allow-passthrough on
+      # tmux defaults to "external", which silently drops OSC 52 coming from
+      # applications - so a copy inside herdr never reaches the Windows clipboard
+      set -g set-clipboard on
       # no spaces between windows in statusline
       set -g window-status-separator ""
 
@@ -83,6 +86,9 @@ in
 
       set -s extended-keys on
       set -as terminal-features 'xterm*:extkeys'
+      # tmux defaults to the xterm form, which loses modifier info some TUIs
+      # (pi) rely on; csi-u is the unambiguous encoding
+      set -s extended-keys-format csi-u
 
       set-option -g mouse on
 
@@ -114,6 +120,10 @@ in
 
       # zoom pane
       bind e resize-pane -Z
+
+      # minimize pane (stash to a hidden window) / restore (pick one, join back)
+      bind m break-pane -d -n "min:#{pane_id}"
+      bind r choose-tree -w -f "#{m:min:*,#{window_name}}" "join-pane -v -s '%%'"
 
       # killing current pane with c-k
       bind C-k kill-pane

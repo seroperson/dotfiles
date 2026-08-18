@@ -1,0 +1,76 @@
+onboarding = false
+# Theme default is already catppuccin, so only the deltas live here
+
+[theme.custom]
+# selected sidebar row: the default sits too close to the panel bg, and plain
+# grey washes out the row text - the blue tint reads as a band without lifting
+# the luminance
+surface_dim = "#313a55"
+
+[update]
+# nix owns the binary, so `herdr update` can't write to /nix/store
+version_check = false
+
+[ui]
+agent_panel_sort = "spaces"
+
+# Claude and opencode both name their own sessions and publish it as the
+# terminal title, so show that instead of the tab number. Both labels are
+# near-black by default
+show_agent_labels_on_pane_borders = true
+[ui.sidebar.agents]
+# usagebar (herdr-agent-usage) publishes $limit (plan window left) and
+# $context (context window used) as pane metadata; merged into the rows above
+rows = [
+  ["state_icon", { token = "terminal_title_stripped", fg = "#cdd6f4", bold = true }],
+  ["workspace", { token = "agent", fg = "#bac2de" }],
+  # the contextual default renders $context dim, which is unreadable on the
+  # panel background - catppuccin mocha blue, explicitly not dim
+  [{ token = "$context", fg = "#89b4fa", dim = false }],
+  # $limit (plan window / session spend) disabled - restore by replacing the
+  # plain workspace row above with this one:
+  # ["workspace", { token = "agent", fg = "#bac2de" }, { token = "$limit", fg = "#89dceb", dim = false }],
+]
+
+# Mirrors nix/tmux.nix. Only the deltas: focus h/j/k/l, new tab c, tab 1..9 and
+# copy mode [ already match tmux out of the box.
+[keys]
+prefix = "ctrl+t"
+detach = "prefix+d"
+zoom = "prefix+e"
+close_pane = "prefix+ctrl+k"
+split_vertical = "prefix+ctrl+v"
+split_horizontal = "prefix+ctrl+h"
+rename_tab = "prefix+shift+r"
+# tmux's n/p cycle windows; a herdr workspace is the closest analogue, so n/p
+# move there and tab cycling shifts to prefix+ctrl+n/p to avoid the collision
+next_workspace = "prefix+n"
+previous_workspace = "prefix+p"
+next_tab = "prefix+ctrl+n"
+previous_tab = "prefix+ctrl+p"
+next_agent = "ctrl+n"              # direct, no prefix - herdr swallows these before the pane sees them
+previous_agent = "ctrl+p"
+reload_config = "prefix+ctrl+e"
+edit_scrollback = "prefix+shift+e" # moved off prefix+e, which zoom took
+
+# usagebar (herdr-agent-usage): direct chords, no prefix - same convention as
+# next/previous_agent above
+[[keys.command]]
+key = "ctrl+shift+u"
+type = "plugin_action"
+command = "usagebar.open-limits"
+description = "Agent Usage: open limits pane"
+
+[[keys.command]]
+key = "ctrl+shift+m"
+type = "plugin_action"
+command = "usagebar.refresh"
+description = "Agent Usage: refresh sidebar meters"
+
+# Command palette (fabiogaliano/herdr-command-palette): every herdr action,
+# live agents, and other plugins' commands (usagebar included) behind fzf
+[[keys.command]]
+key = "prefix+space"
+type = "shell"
+command = "herdr plugin pane open --plugin palette --entrypoint palette"
+description = "Command palette"

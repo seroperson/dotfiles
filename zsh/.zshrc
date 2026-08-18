@@ -82,13 +82,16 @@ include_source "alias.zsh" "alias.$OS.zsh"
 
 # {{{ Including soft-based configurations
 
-is_tmux_enabled && source "$ZDOTDIR/soft/tmux.zsh"
+# herdr is a multiplexer itself, so its panes get a plain shell
+is_multiplexer_enabled && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
 is_command_present jj && zsh-defer -p source "$ZDOTDIR/soft/jj.zsh"
 is_command_present alw && zsh-defer -p source "$ZDOTDIR/soft/alw.zsh"
 is_command_present gitt && zsh-defer -p source "$ZDOTDIR/soft/gitt.zsh"
 is_command_present just && zsh-defer -p source "$ZDOTDIR/soft/just.zsh"
 is_command_present kubectl && zsh-defer -p source "$ZDOTDIR/soft/kubectl.zsh"
 is_command_present gh && zsh-defer -p source "$ZDOTDIR/soft/gh.zsh"
+is_command_present openspec && zsh-defer -p source "$ZDOTDIR/soft/openspec.zsh"
+is_command_present herdr && zsh-defer -p source "$ZDOTDIR/soft/herdr.zsh"
 
 # Load autosuggestions config
 source "$ZDOTDIR/soft/autosuggestions.zsh"

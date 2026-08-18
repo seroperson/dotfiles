@@ -25,7 +25,7 @@ Configuration which I use for my daily development purposes.
 - Powered by [zimfw/zimfw][19] plugin manager (see `zsh/.zimrc` for all used plugins) lightweight `zsh` shell.
 - [zimfw/minimal][16] theme.
 - [rupa/z][18] to jump around most used directories (mapped to `j` command).
-- Automatically starts `tmux` using predefined `tmuxinator` config.
+- Automatically starts `herdr` (or `tmux`, selected by the `multiplexer` flake flag).
 - Automatically inits `gpg` and `ssh-agent` sessions.
 - Store sensitive settings under untracked `zsh/machine-based.zsh` file.
 - Comes with many development utils, like [eza][2], [rg][4], [jq][3], [yq][11], [ouch][12] (see `home.nix` for complete list).

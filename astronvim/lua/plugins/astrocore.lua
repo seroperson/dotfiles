@@ -44,6 +44,9 @@ return {
         completeopt = { "menuone", "noinsert", "noselect" },
         shortmess = vim.opt.shortmess:append "W",
         cmdheight = 1,
+        -- AstroNvim sets this; it hijacks the terminal title and herdr never
+        -- restores it, so agent panes end up labelled with a stale nvim buffer
+        title = false,
         messagesopt = "wait:0,history:1",
       },
       g = {
