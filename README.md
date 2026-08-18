@@ -129,6 +129,13 @@ nix flake update
 
 And then re-init `home-manager` with command from section above.
 
+Alternatively, to bump just the flake inputs and rebuild in a single step
+(run from the repo root):
+
+```sh
+nix flake update && home-manager init --switch . --flake .
+```
+
 ## 🚦 Troubleshooting
 
 Usually nix doesn't work as expected and you don't know what to do.

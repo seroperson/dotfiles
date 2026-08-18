@@ -20,22 +20,29 @@
     nix-claude-code = {
       url = "github:ryoppippi/nix-claude-code";
     };
+    # bumps coding agents daily, so pi lands here days before nixpkgs-unstable.
+    # deliberately not following our nixpkgs: its npmDepsHash values are computed
+    # with fetcherVersion = 2, which release-25.11's fetchNpmDeps predates
+    llm-agents = {
+      url = "github:numtide/llm-agents.nix";
+    };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${linuxSystem};
 
-      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory }:
+      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory, multiplexer ? "herdr" }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in
         home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
           extraSpecialArgs = {
-            inherit useSymlinks homeDirectory username dotfilesDirectory;
+            inherit useSymlinks homeDirectory username dotfilesDirectory multiplexer;
+            llmAgents = llm-agents.packages.${system};
             # platform package filters, used inline in home.nix as
             # `onLinux [ ... ]` / `onDarwin [ ... ]` (each yields [] off-platform)
             onLinux = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux;
@@ -58,6 +65,13 @@
                   unstable = import nixpkgs-unstable {
                     inherit (self.stdenv.hostPlatform) system;
                     inherit (self) config;
+                    # rtk 0.43.0 test build fails under -D warnings (upstream
+                    # dead-code in the test cfg); skip its check phase until fixed
+                    overlays = [
+                      (final: prev: {
+                        rtk = prev.rtk.overrideAttrs (_: { doCheck = false; });
+                      })
+                    ];
                   };
                 })
               ];
