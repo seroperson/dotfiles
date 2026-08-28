@@ -66,6 +66,8 @@ zsh-defer source "${ZIM_HOME}/modules/zaw/zaw.zsh"
 zsh-defer bindkey -M filterselect '^r' down-line-or-history
 zsh-defer bindkey -M filterselect '^j' down-line-or-history
 zsh-defer bindkey -M filterselect '^k' up-line-or-history
+# ^a accepts the highlighted entry into the buffer without running it
+zsh-defer bindkey -M filterselect '^a' accept-search
 zsh-defer bindkey -M filterselect '^t' accept-search
 
 # }}}

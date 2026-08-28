@@ -47,6 +47,13 @@ bindkey '^j' cd_up
 
 # }}}
 
+# {{{ bind ^a to go to line start
+
+# vi insert mode leaves ^a unbound (self-inserts the control char)
+bindkey '^a' beginning-of-line
+
+# }}}
+
 # {{{ zaw configuration
 
 bindkey '^g' zaw-git-recent-branches

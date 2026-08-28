@@ -215,3 +215,27 @@ git() {
 
 # }}}
 
+
+# {{{ agf
+
+# wraps agf so resume can cd in the current shell (agf runs as a subprocess and
+# cannot change the parent shell's cwd; it hands back a command file which this
+# wrapper evals - body mirrors `agf init zsh` output)
+function agf() {
+  local tmpfile
+  tmpfile="$(mktemp)" || return 1
+  AGF_CMD_FILE="$tmpfile" command agf "$@"
+  local ret=$?
+  if [ $ret -eq 0 ] && [ -f "$tmpfile" ]; then
+    local result
+    result="$(cat "$tmpfile")"
+    if [ -n "$result" ]; then
+      eval "$result"
+      ret=$?
+    fi
+  fi
+  rm -f "$tmpfile"
+  return $ret
+}
+
+# }}}

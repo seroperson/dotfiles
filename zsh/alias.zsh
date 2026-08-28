@@ -18,7 +18,13 @@ alias lx='ls -X'
 
 if is_command_present eza; then
     # eza.rocks
-    alias ls='eza -lh --all --group-directories-first --sort=mod --time-style=long-iso --icons'
+    # eza 0.23+ reads piped stdin as the path list when no args are given
+    # (eza-community/eza#1568), so bare `ls` under a non-tty stdin prints
+    # nothing - default the operand to the cwd ourselves
+    ls() {
+        (($# == 0)) && set -- .
+        command eza -lh --all --group-directories-first --sort=mod --time-style=long-iso --icons=always "$@"
+    }
 else
     alias ls='ls -Failh'
 fi
@@ -164,7 +170,29 @@ fi
 # first resume of a big session re-reads its history uncached and is slow - that
 # is a one-time rebuild per session, not a recurring cost
 claudex() {
-    ANTHROPIC_MODEL="claude-opus-5[1m]" claude --dangerously-skip-permissions "$@"
+    # Context/subagent env pinned explicitly so this wrapper differs from
+    # claudexds/claudexz only by model and base URL - the fewer axes that
+    # differ across relaunch styles, the more cache survives a resume
+    ANTHROPIC_MODEL="claude-opus-5[1m]" \
+        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-5"}}' \
+               --dangerously-skip-permissions "$@"
+}
+
+# claudex with the browser screenshot/zoom block lifted. Two gates have to come
+# down: the PreToolUse hook (reads the env var) and the CLAUDE.md rule (a static
+# file cannot see the env, so the ban is overridden in the system prompt)
+claudexs() {
+    CLAUDE_ALLOW_BROWSER_SCREENSHOT=1 claudex \
+        --append-system-prompt 'Browser screenshots are enabled for this session: the `computer` screenshot and zoom actions are allowed, overriding the CLAUDE.md rule against them. They still cost ~15k tokens each and are re-read every later turn, so read pages with get_page_text/read_page/find and reach for an image only when the task needs the picture itself.' \
+        "$@"
+}
+
+# Same launch shape as claudex, only the models differ (main + subagent), so
+# cache survives a resume across the two - the [1m] window applies to 4.6 too
+claudex46() {
+    ANTHROPIC_MODEL="claude-opus-4-6[1m]" \
+        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-4-6[1m]"}}' \
+               --dangerously-skip-permissions "$@"
 }
 
 # Same, but against DeepSeek's Anthropic-compatible endpoint - a function rather
@@ -198,12 +226,38 @@ claudexz() {
     ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY" \
     API_TIMEOUT_MS="3000000" \
     ENABLE_PROMPT_CACHING_1H="1" \
-    ANTHROPIC_MODEL="glm-5.3" \
-    ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3" \
+    ANTHROPIC_MODEL="glm-5.3-flash" \
+    ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash" \
     ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7" \
     ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7" \
         claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' \
                --dangerously-skip-permissions "$@"
+}
+
+# zcode emits no hook until its first prompt is submitted - SessionStart
+# included - so its herdr integration cannot claim the pane when the TUI opens
+# and the agents list stays empty until you type something. Claim it here and
+# release it on exit, so a closed session does not linger in the list.
+# Management subcommands (skills, plugins, doctor, ...) are left alone: only a
+# bare invocation or one that starts with a flag opens the TUI
+zcode() {
+    if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+        command zcode "$@"
+        return
+    fi
+    "$HOME/.zcode/hooks/herdr.sh" --claim
+    # so the sidebar shows the plan windows from the start, not just after the
+    # first turn refreshes them
+    (setsid "$HOME/.zcode/hooks/herdr.sh" --quota >/dev/null 2>&1 &) 2>/dev/null
+    # No PI_HARDWARE_CURSOR=1 here: it does show the real caret, but pi-tui
+    # re-decides every frame - positionHardwareCursor hides it whenever a
+    # render carries no cursor marker, and the Editor only emits one while it
+    # holds focus - so the caret blinks in and out. The drawn reverse-video
+    # block is at least stable
+    command zcode "$@"
+    local rc=$?
+    "$HOME/.zcode/hooks/herdr.sh" --release
+    return $rc
 }
 
 # pi ships deepseek and zai as built-in providers and reads DEEPSEEK_API_KEY /
@@ -214,7 +268,7 @@ pids() {
 }
 
 piz() {
-    pi --provider zai --model glm-5.3 "$@"
+    pi --provider zai --model glm-5.3-flash "$@"
 }
 
 # opencode equivalents. --auto is its --dangerously-skip-permissions: it
@@ -224,7 +278,7 @@ ocds() {
 }
 
 ocz() {
-    opencode --auto --model zai-coding-plan/glm-5.3 "$@"
+    opencode --auto --model zai-coding-plan/glm-5.3-flash "$@"
 }
 
 if is_command_present mutt; then
