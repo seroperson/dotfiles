@@ -26,9 +26,25 @@
     llm-agents = {
       url = "github:numtide/llm-agents.nix";
     };
+    # tracks herdr master, which carries features (tab_bar_right) and fixes
+    # weeks before they reach a stable release and then nixpkgs-unstable; no
+    # binary cache, so each bump is a ~6min source build on this machine.
+    # deliberately not following our nixpkgs: the build pins its own
+    # nixpkgs-unstable + rust-overlay toolchain
+    # pinned to a preview tag: bumps are explicit - pick the newest tag at
+    # https://github.com/herdrdev/herdr/releases and swap it below
+    herdr = {
+      url = "github:herdrdev/herdr/preview-2026-08-17-1147e60bc0a4";
+    };
+    # not in nixpkgs and ships no nix expression; source-only input built in
+    # home.nix via rustPlatform.buildRustPackage
+    agf = {
+      url = "github:subinium/agf/v0.14.1";
+      flake = false;
+    };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
@@ -43,6 +59,8 @@
           extraSpecialArgs = {
             inherit useSymlinks homeDirectory username dotfilesDirectory multiplexer;
             llmAgents = llm-agents.packages.${system};
+            herdrUpstream = herdr.packages.${system}.herdr;
+            agfSrc = agf;
             # platform package filters, used inline in home.nix as
             # `onLinux [ ... ]` / `onDarwin [ ... ]` (each yields [] off-platform)
             onLinux = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux;

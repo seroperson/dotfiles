@@ -8,6 +8,8 @@
 , onLinux
 , onDarwin
 , llmAgents
+, herdrUpstream
+, agfSrc
 , ...
 }:
 let
@@ -20,6 +22,15 @@ let
     if pkgs.stdenv.isDarwin
     then "${pkgs.unstable.pinentry_mac}/bin/pinentry-mac"
     else "${pkgs.unstable.pinentry-all}/bin/pinentry";
+
+  # unified session picker for CC/pi/Codex/etc sessions; built from the pinned
+  # source flake input, reusing its Cargo.lock so no hash pinning is needed
+  agf = pkgs.unstable.rustPlatform.buildRustPackage {
+    pname = "agf";
+    version = "0.14.1";
+    src = agfSrc;
+    cargoLock.lockFile = "${agfSrc}/Cargo.lock";
+  };
 in
 {
   nixpkgs.config.allowUnfreePredicate = pkg:
@@ -68,7 +79,8 @@ in
     pkgs.claude-code
     llmAgents.opencode # AI coding agent for the terminal
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
-    herdr # Multiplexer/runtime hosting coding-agent terminals
+    herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
+    agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
     gnupg # GPG (pinentry installed per-platform below)
     gitlab-runner # GitLab CI runner (registered locally, runs via launchd)
@@ -211,12 +223,33 @@ in
   home.file.".claude/statusline.py" = {
     source = fileReference ./claude/statusline.py;
   };
+  # replace-mode rewrites carry no visible header, so the rewrite prompt makes
+  # the model emit one; see CLAUDISH_PROMPT_FILE in the wrapper below
+  home.file.".claude/claudish-prompt.txt" = {
+    source = fileReference ./claude/claudish-prompt.txt;
+  };
+  # herdr recovers claude outside an interactive shell, so the proxy auto-detect
+  # from .zshrc never runs and API requests leave WSL unproxied (403). The
+  # wrapper re-detects at spawn and execs the real binary; ~/.local/share/bin
+  # sits ahead of ~/.nix-profile/bin in PATH (see .zshenv), so it wins. No
+  # executable = true: that needs a build-time copy of an out-of-store source,
+  # which the builder cannot see; the symlink carries the repo file's own mode
+  home.file.".local/share/bin/claude" = {
+    source = fileReference ./claude/claude;
+  };
+
+  # pi wraps like claude above, but to re-apply the local extension patches
+  # (pi/patches) the moment its own update/install rewrites the tree, instead
+  # of waiting for the next home-manager switch
+  home.file.".local/share/bin/pi" = {
+    source = fileReference ./pi/pi;
+  };
 
   # pi keeps its state in ~/.pi/agent, not XDG
   home.file.".pi/agent/settings.json" = {
     source = fileReference ./pi/settings.json;
   };
-  # glm-5.3 is live on z.ai but not yet in pi's bundled catalog; this merges it
+  # glm-5.3-flash is live on z.ai but not yet in pi's bundled catalog; this it
   # into the built-in zai provider, which keeps its baseUrl and auth
   home.file.".pi/agent/models.json" = {
     source = fileReference ./pi/models.json;
@@ -237,6 +270,47 @@ in
   # both agents read a single set of rules
   home.file.".pi/agent/AGENTS.md" = {
     source = fileReference ./claude/CLAUDE.md;
+  };
+
+  # pi manages its extension tree itself (settings.json npm:<pkg> entries,
+  # materialized by `pi install`/`pi update`), so patched files there cannot be
+  # home.file targets - an update would clobber them behind our back.
+  # pi/patches holds the local fixes as <package>--<description>.patch files
+  # and apply.sh re-applies them idempotently on every switch (non-fatally: a
+  # drifted patch warns but must not block unrelated updates). The
+  # .local/share/bin/pi wrapper below also re-applies right after `pi update` /
+  # `pi install`, so a plain update never leaves the tree unpatched
+  home.activation.applyPiPatches =
+    config.lib.dag.entryAfter [ "linkGeneration" ]
+      ''
+        run ${pkgs.bash}/bin/bash ${./pi/patches/apply.sh} \
+          "$HOME/.pi/agent/npm/node_modules" ${./pi/patches} ${pkgs.patch}/bin || true
+      '';
+
+  # zcode is the odd one out: no nix package fits. `zcode` in nixpkgs and in the
+  # llm-agents flake is the Electron desktop app, and the terminal client is an
+  # npm-only unofficial repack of the same runtime, so it is installed with
+  # `npm install -g zcode-app-cli@latest` into the fnm-managed node (>=22.19).
+  # Only its config is versioned here; sessions, credentials, the plugin store
+  # and the skill/memory dirs stay machine-local under ~/.zcode.
+  # force: unlike Claude Code and pi, zcode rewrites this file by replacing it
+  # rather than writing through the symlink, so an in-app /model or /setup
+  # detaches the link and the next switch would abort on a clobber check. The
+  # repo file therefore wins on every activation - and that also keeps the
+  # apiKey the setup wizard injects out of the repo
+  home.file.".zcode/cli/config.json" = {
+    source = fileReference ./zcode/config.json;
+    force = true;
+  };
+  # zcode reads AGENTS.md only - never CLAUDE.md - so its user-scope
+  # instructions point at the same file pi and Claude Code use
+  home.file.".zcode/AGENTS.md" = {
+    source = fileReference ./claude/CLAUDE.md;
+  };
+  # config.json references these by path, as claude/hooks does
+  home.file.".zcode/hooks" = {
+    source = fileReference ./zcode/hooks;
+    recursive = true;
   };
 
   xdg.mime.enable = false;
@@ -312,6 +386,14 @@ in
     # single file, not the whole dir: herdr keeps its socket in ~/.config/herdr
     "herdr/config.toml" = {
       source = fileReference ./herdr/config.toml;
+    };
+    # one-shot stats line for the [ui] tab_bar_right entry in herdr/config.toml
+    "herdr/sysstats.sh" = {
+      source = fileReference ./herdr/sysstats.sh;
+    };
+    # prefix+z launcher, bound under [[keys.command]] in herdr/config.toml
+    "herdr/new-zcode-tab.sh" = {
+      source = fileReference ./herdr/new-zcode-tab.sh;
     };
   };
 
