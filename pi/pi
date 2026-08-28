@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# `pi update`/`pi install` rewrite the extension tree under ~/.pi/agent/npm and
+# wipe the local patches in pi/patches - re-apply them after such subcommands.
+# Everything else passes through untouched. Lives on PATH ahead of
+# ~/.nix-profile/bin (see .zshenv), like the claude wrapper, so it wins over
+# the nix package and also covers herdr panes recovered with no interactive
+# shell, which a .zshrc hook would miss
+pi="$HOME/.nix-profile/bin/pi"
+[ -x "$pi" ] || pi="$(command -v pi)"
+case "$1" in
+update | install | uninstall | remove)
+  "$pi" "$@"
+  rc=$?
+  if [ $rc -eq 0 ]; then
+    here="$(dirname "$(readlink -f "$0")")"
+    bash "$here/patches/apply.sh" \
+      "$HOME/.pi/agent/npm/node_modules" "$here/patches" >/dev/null
+  fi
+  exit $rc
+  ;;
+*)
+  exec "$pi" "$@"
+  ;;
+esac
