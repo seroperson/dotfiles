@@ -2,9 +2,17 @@ onboarding = false
 # Theme default is already catppuccin, so only the deltas live here
 
 [theme.custom]
-# selected sidebar row: the default sits too close to the panel bg, and plain
-# grey washes out the row text - the blue tint reads as a band without lifting
-# the luminance
+# active sidebar row (focused workspace/agent): split into its own token
+# after 0.8.0 - surface_dim no longer styles rows. the default still sits too
+# close to the panel bg, and plain grey washes out the row text - the blue tint
+# reads as a band without lifting the luminance
+active_row_bg = "#313a55"
+# navigate-mode cursor row; surface0 default is fine, kept here next to its
+# sibling for the next token shuffle
+selection_bg = "#313a55"
+# spaces/agents section divider (plus dim pane borders and the scrollbar
+# thumb): the catppuccin default #1e1e2e is indistinguishable from
+# sidebar_bg #181825, so the master divider renders invisible
 surface_dim = "#313a55"
 
 [update]
@@ -14,22 +22,38 @@ version_check = false
 [ui]
 agent_panel_sort = "spaces"
 
-# Claude and opencode both name their own sessions and publish it as the
-# terminal title, so show that instead of the tab number. Both labels are
-# near-black by default
+# Host stats, once, on the tab bar's right status area (herdr/sysstats.sh)
+tab_bar_right = [{ type = "command", command = "~/.config/herdr/sysstats.sh", interval_seconds = 5, timeout_seconds = 2 }]
+tab_bar_right_separator = " · "
+
+# Claude and opencode name their own sessions and publish it as the terminal
+# title; pi and zcode publish none, so their hooks derive one from the first
+# prompt. Either way there is a label worth showing instead of the tab number,
+# and all of them are near-black by default
 show_agent_labels_on_pane_borders = true
 [ui.sidebar.agents]
 # usagebar (herdr-agent-usage) publishes $limit (plan window left) and
-# $context (context window used) as pane metadata; merged into the rows above
+# $context (context window used) as pane metadata; merged into the rows above.
+# Its providers are compiled in and zcode is not one of them, so zcode fills
+# $context itself from the same pane.report_metadata call (zcode/hooks/herdr.sh)
 rows = [
-  ["state_icon", { token = "terminal_title_stripped", fg = "#cdd6f4", bold = true }],
+  # $title (also usagebar): pane label, else tab label, else workspace name -
+  # the tab labels come from the per-agent rename hooks (claude Stop hook,
+  # opencode plugin, pi extensions/herdr-tab-name.ts, zcode/hooks/herdr.sh),
+  # so every agent row shows its task instead of the raw terminal title
+  ["state_icon", { token = "$title", fg = "#cdd6f4", bold = true }],
   ["workspace", { token = "agent", fg = "#bac2de" }],
   # the contextual default renders $context dim, which is unreadable on the
-  # panel background - catppuccin mocha blue, explicitly not dim
-  [{ token = "$context", fg = "#89b4fa", dim = false }],
-  # $limit (plan window / session spend) disabled - restore by replacing the
-  # plain workspace row above with this one:
-  # ["workspace", { token = "agent", fg = "#bac2de" }, { token = "$limit", fg = "#89dceb", dim = false }],
+  # panel background - catppuccin mocha blue, explicitly not dim.
+  # $zcode_limit shares this row, the way claude's own statusline puts the plan
+  # windows right after the context: it is the z.ai spend ("5h: N% · 7d: N%")
+  # published by zcode/hooks/herdr.sh. Deliberately not usagebar's $limit -
+  # that key also carries claude's and pi's windows, so referencing it here
+  # would put the column on every agent's row. Only zcode sets this one, so
+  # every other row renders it as nothing
+  [{ token = "$context", fg = "#89b4fa", dim = false }, { token = "$zcode_limit", fg = "#89dceb", dim = false }],
+  # $limit (plan window / session spend, all agents) stays disabled - restore
+  # by adding it to a row above
 ]
 
 # Mirrors nix/tmux.nix. Only the deltas: focus h/j/k/l, new tab c, tab 1..9 and
@@ -74,3 +98,25 @@ key = "prefix+space"
 type = "shell"
 command = "herdr plugin pane open --plugin palette --entrypoint palette"
 description = "Command palette"
+
+# Smart Rename (iurysza/herdr-tab-smart-rename): rename via DeepSeek instead
+# of the old Stop-hook terminal-title copy
+[[keys.command]]
+key = "prefix+t"
+type = "plugin_action"
+command = "tab-smart-rename.rename-now"
+description = "Smart rename current tab"
+
+[[keys.command]]
+key = "prefix+alt+t"
+type = "plugin_action"
+command = "tab-smart-rename.rename-all"
+description = "Force smart rename all tabs"
+
+# zcode is missing from `herdr agent start --kind`, so it gets a tab of its own
+# the long way round; the other agents are launched from the shell
+[[keys.command]]
+key = "prefix+z"
+type = "shell"
+command = "~/.config/herdr/new-zcode-tab.sh"
+description = "New tab running zcode"
