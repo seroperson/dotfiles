@@ -1,0 +1,338 @@
+pi-import-claude-history: richer claude session resolution
+
+The stock /import only matches whole session ids and re-reads every matching
+jsonl from disk in full, so autocomplete crawls on large session stores and a
+lost id makes a session unreachable. Extend it:
+
+- resolve by unique id prefix, not just exact ids
+- resolve free text by matching past prompts from ~/.claude/history.jsonl,
+  most recent match wins
+- autocomplete scans only 256KB head/tail slices of each candidate and deep-
+  scans at most the 60 most recent matches; history text matches are included
+  as candidates
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+--- a/src/claude-import.ts
++++ b/src/claude-import.ts
+@@ -389,10 +389,82 @@
+ 	};
+ }
+ 
++type HistoryEntry = { display: string; sessionId: string; timestamp: number };
++
++let historyCache: { mtimeMs: number; entries: HistoryEntry[] } | null = null;
++
++function loadClaudeHistory(): HistoryEntry[] {
++	const historyPath = path.join(os.homedir(), ".claude", "history.jsonl");
++	if (!fs.existsSync(historyPath)) return [];
++	try {
++		const st = fs.statSync(historyPath);
++		if (historyCache && historyCache.mtimeMs === st.mtimeMs) return historyCache.entries;
++		const entries: HistoryEntry[] = [];
++		const raw = fs.readFileSync(historyPath, "utf8");
++		for (const line of raw.split(/\r?\n/)) {
++			if (!line) continue;
++			try {
++				const entry = JSON.parse(line) as Record<string, unknown>;
++				if (typeof entry.display === "string" && typeof entry.sessionId === "string") {
++					entries.push({
++						display: entry.display,
++						sessionId: entry.sessionId,
++						timestamp: typeof entry.timestamp === "number" ? entry.timestamp : 0,
++					});
++				}
++			} catch {
++				continue;
++			}
++		}
++		historyCache = { mtimeMs: st.mtimeMs, entries };
++		return entries;
++	} catch {
++		return [];
++	}
++}
++
++function historyTextMatches(query: string): Set<string> {
++	const needle = query.toLowerCase();
++	const ids = new Set<string>();
++	for (const entry of loadClaudeHistory()) {
++		if (entry.display.toLowerCase().includes(needle)) ids.add(entry.sessionId);
++	}
++	return ids;
++}
++
++function findClaudeSessionFiles(idPrefix: string): string[] {
++	const base = path.join(os.homedir(), ".claude", "projects");
++	if (!fs.existsSync(base)) return [];
++	const prefixMatches: Array<{ p: string; mtimeMs: number }> = [];
++	for (const projectDir of fs.readdirSync(base)) {
++		const projectPath = path.join(base, projectDir);
++		try {
++			if (!fs.statSync(projectPath).isDirectory()) continue;
++		} catch {
++			continue;
++		}
++		for (const file of fs.readdirSync(projectPath)) {
++			if (!file.endsWith(".jsonl")) continue;
++			const id = file.replace(/\.jsonl$/i, "");
++			const absPath = path.join(projectPath, file);
++			if (id === idPrefix) return [absPath];
++			if (id.startsWith(idPrefix)) {
++				try {
++					prefixMatches.push({ p: absPath, mtimeMs: fs.statSync(absPath).mtimeMs });
++				} catch {
++					// Ignore stat errors
++				}
++			}
++		}
++	}
++	prefixMatches.sort((a, b) => b.mtimeMs - a.mtimeMs);
++	return prefixMatches.map((m) => m.p);
++}
++
+ function resolveClaudePath(inputArg: string): string {
+ 	const trimmed = inputArg.trim();
+ 	if (!trimmed) {
+-		throw new Error("Provide a Claude session id or absolute jsonl path.");
++		throw new Error("Provide a Claude session id, session id prefix, search text, or jsonl path.");
+ 	}
+ 
+ 	if (trimmed.endsWith(".jsonl")) {
+@@ -401,24 +473,115 @@
+ 		return resolved;
+ 	}
+ 
+-	const byId = path.join(os.homedir(), ".claude", "projects");
+-	const projectDirs = fs.existsSync(byId) ? fs.readdirSync(byId) : [];
+-	for (const projectDir of projectDirs) {
+-		const candidate = path.join(byId, projectDir, `${trimmed}.jsonl`);
+-		if (fs.existsSync(candidate)) return candidate;
++	// Exact id wins, then most recent id prefix
++	const files = findClaudeSessionFiles(trimmed);
++	if (files.length > 0) return files[0]!;
++
++	// Free text - match past prompts from history.jsonl, most recent wins
++	let best: HistoryEntry | null = null;
++	const needle = trimmed.toLowerCase();
++	for (const entry of loadClaudeHistory()) {
++		if (!entry.display.toLowerCase().includes(needle)) continue;
++		if (!best || entry.timestamp > best.timestamp) best = entry;
++	}
++	if (best) {
++		const byId = findClaudeSessionFiles(best.sessionId);
++		if (byId.length > 0) return byId[0]!;
++		throw new Error(`Matched prompt from session ${best.sessionId}, but its jsonl file is missing on disk.`);
+ 	}
+-	throw new Error(`Could not resolve Claude session id: ${trimmed}`);
++	throw new Error(`Could not resolve Claude session: ${trimmed}`);
+ }
+ 
+-function listClaudeSessionSuggestions(prefix: string, cwd: string): Array<{ value: string; label: string }> {
++function scanSessionHeadTail(absPath: string): {
++	firstUser: string;
++	lastUser: string;
++	lastActiveMs: number;
++	gitBranch: string;
++} {
++	let firstUser = "";
++	let lastUser = "";
++	let lastActiveMs = 0;
++	let gitBranch = "";
++	// Read only head/tail slices - full-file reads made autocomplete crawl on large stores
++	const SLICE = 256 * 1024;
++	let fd: number;
++	try {
++		fd = fs.openSync(absPath, "r");
++	} catch {
++		return { firstUser, lastUser, lastActiveMs, gitBranch };
++	}
++	try {
++		const size = fs.fstatSync(fd).size;
++		const headLen = Math.min(SLICE, size);
++		const headBuf = Buffer.alloc(headLen);
++		fs.readSync(fd, headBuf, 0, headLen, 0);
++		let tailStr = "";
++		if (size > SLICE) {
++			const tailBuf = Buffer.alloc(SLICE);
++			fs.readSync(fd, tailBuf, 0, SLICE, size - SLICE);
++			tailStr = tailBuf.toString("utf8");
++			// Drop the partial first line of the tail slice
++			tailStr = tailStr.slice(tailStr.indexOf("\n") + 1);
++		}
++		const raw = `${headBuf.toString("utf8")}\n${tailStr}`;
++		const lines = raw.split(/\r?\n/);
++		for (const line of lines) {
++			if (!line) continue;
++			let entry: Record<string, unknown>;
++			try {
++				entry = JSON.parse(line) as Record<string, unknown>;
++			} catch {
++				continue;
++			}
++			const timestampRaw = entry.timestamp;
++			if (typeof timestampRaw === "string") {
++				const ts = Date.parse(timestampRaw);
++				if (!Number.isNaN(ts)) {
++					lastActiveMs = Math.max(lastActiveMs, ts);
++				}
++			}
++			if (!gitBranch && typeof entry.gitBranch === "string") {
++				gitBranch = entry.gitBranch;
++			}
++			if (entry.type !== "user") continue;
++			const message = (entry.message ?? {}) as Record<string, unknown>;
++			const content = message.content;
++			let text = "";
++			if (typeof content === "string") {
++				text = content;
++			} else if (Array.isArray(content)) {
++				for (const item of content) {
++					if (!item || typeof item !== "object") continue;
++					const typed = item as Record<string, unknown>;
++					if (typed.type === "text" && typeof typed.text === "string") {
++						text += `${typed.text}\n`;
++					}
++				}
++			}
++			const clean = text.replace(/\s+/g, " ").trim();
++			if (!clean) continue;
++			if (isDisplayCandidateUserText(clean)) {
++				if (!firstUser) firstUser = clean;
++				lastUser = clean;
++			}
++		}
++	} catch {
++		// If parsing fails, fall back to id-only label
++	} finally {
++		fs.closeSync(fd);
++	}
++	return { firstUser, lastUser, lastActiveMs, gitBranch };
++}
++
++function listClaudeSessionSuggestions(prefix: string, _cwd: string): Array<{ value: string; label: string }> {
+ 	const base = path.join(os.homedir(), ".claude", "projects");
+ 	if (!fs.existsSync(base)) return [];
+ 
+ 	const safePrefix = prefix.trim();
+-	const out: Array<{ value: string; label: string; lastActiveMs: number }> = [];
+-
+-	// Project folder names in ~/.claude/projects are path-encoded with leading '-'.
+-	const cwdKey = `-${cwd.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "").replaceAll("/", "-")}`;
++	type Candidate = { value: string; absPath: string; mtimeMs: number; size: number };
++	const candidates: Candidate[] = [];
++	// Text queries also match sessions whose past prompts contain the query
++	const historyIds = safePrefix ? historyTextMatches(safePrefix) : null;
+ 
+ 	const projectDirs = fs.readdirSync(base).filter((d) => {
+ 		try {
+@@ -440,86 +603,37 @@
+ 		for (const file of files) {
+ 			const absPath = path.join(projectPath, file);
+ 			const id = file.replace(/\.jsonl$/i, "");
+-			const value = id;
+-			let firstUser = "";
+-			let lastUser = "";
+-			let lastActiveMs = 0;
+-			let gitBranch = "";
+-			try {
+-				const raw = fs.readFileSync(absPath, "utf8");
+-				const lines = raw.split(/\r?\n/);
+-				for (const line of lines) {
+-					if (!line) continue;
+-					let entry: Record<string, unknown>;
+-					try {
+-						entry = JSON.parse(line) as Record<string, unknown>;
+-					} catch {
+-						continue;
+-					}
+-					const timestampRaw = entry.timestamp;
+-					if (typeof timestampRaw === "string") {
+-						const ts = Date.parse(timestampRaw);
+-						if (!Number.isNaN(ts)) {
+-							lastActiveMs = Math.max(lastActiveMs, ts);
+-						}
+-					}
+-					if (!gitBranch && typeof entry.gitBranch === "string") {
+-						gitBranch = entry.gitBranch;
+-					}
+-					if (entry.type !== "user") continue;
+-					const message = (entry.message ?? {}) as Record<string, unknown>;
+-					const content = message.content;
+-					let text = "";
+-					if (typeof content === "string") {
+-						text = content;
+-					} else if (Array.isArray(content)) {
+-						for (const item of content) {
+-							if (!item || typeof item !== "object") continue;
+-							const typed = item as Record<string, unknown>;
+-							if (typed.type === "text" && typeof typed.text === "string") {
+-								text += `${typed.text}\n`;
+-							}
+-						}
+-					}
+-					const clean = text.replace(/\s+/g, " ").trim();
+-					if (!clean) continue;
+-					if (isDisplayCandidateUserText(clean)) {
+-						if (!firstUser) firstUser = clean;
+-						lastUser = clean;
+-					}
+-				}
+-			} catch {
+-				// If parsing fails, fall back to id-only label.
+-			}
+-
+-			let fileSizeBytes = 0;
+-			let mtimeMs = 0;
+-			try {
+-				const st = fs.statSync(absPath);
+-				fileSizeBytes = st.size;
+-				mtimeMs = st.mtimeMs;
+-			} catch {
+-				// Ignore stat errors
+-			}
+-
+-			const activeMs = lastActiveMs || mtimeMs;
+-			const ageText = activeMs ? formatAge(activeMs) : "unknown";
+-			const branchText = gitBranch || "?";
+-			const sizeText = formatBytes(fileSizeBytes);
+-			const firstPreview = firstUser ? firstUser.slice(0, 90) : "No first message";
+-			const lastPreview = lastUser ? lastUser.slice(0, 60) : "No last message";
+-			const label = `${firstPreview} (last: ${lastPreview}) [${ageText}] [branch:${branchText}] [${sizeText}]`;
+ 			const matches =
+ 				!safePrefix ||
+ 				id.includes(safePrefix) ||
+ 				absPath.includes(safePrefix) ||
+-				file.includes(safePrefix);
++				file.includes(safePrefix) ||
++				(historyIds !== null && historyIds.has(id));
+ 			if (!matches) continue;
+-
+-			out.push({ value, label, lastActiveMs: activeMs || mtimeMs || 0 });
++			try {
++				const st = fs.statSync(absPath);
++				candidates.push({ value: id, absPath, mtimeMs: st.mtimeMs, size: st.size });
++			} catch {
++				// Ignore stat errors
++			}
+ 		}
+ 	}
+ 
++	// Deep-scan only the most recent matches; output is capped at 30 anyway
++	candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
++	const out: Array<{ value: string; label: string; lastActiveMs: number }> = [];
++	for (const cand of candidates.slice(0, 60)) {
++		const scan = scanSessionHeadTail(cand.absPath);
++		const activeMs = scan.lastActiveMs || cand.mtimeMs;
++		const ageText = activeMs ? formatAge(activeMs) : "unknown";
++		const branchText = scan.gitBranch || "?";
++		const sizeText = formatBytes(cand.size);
++		const firstPreview = scan.firstUser ? scan.firstUser.slice(0, 90) : "No first message";
++		const lastPreview = scan.lastUser ? scan.lastUser.slice(0, 60) : "No last message";
++		const label = `${firstPreview} (last: ${lastPreview}) [${ageText}] [branch:${branchText}] [${sizeText}]`;
++		out.push({ value: cand.value, label, lastActiveMs: activeMs });
++	}
++
+ 	out.sort((a, b) => b.lastActiveMs - a.lastActiveMs);
+ 	return out.slice(0, 30).map(({ value, label }) => ({ value, label }));
+ }

@@ -159,6 +159,22 @@ nix-repl> :lf ./
 nix-repl> builtins.attrNames homeConfigurations.seroperson
 ```
 
+## 🩹 Local patches
+
+Some installed tools patch themselves outside of `home-manager`'s control:
+`pi` materializes its extension tree (`~/.pi/agent/npm/node_modules`) on its
+own, so any fix applied there is wiped by every `pi update` / `pi install`.
+Such fixes live in `pi/patches/` as `<package>--<description>.patch` files and
+are re-applied automatically:
+
+- on every `home-manager switch` (see `applyPiPatches` in `home.nix`)
+- right after `pi update` / `pi install` (the `~/.local/share/bin/pi` wrapper)
+
+To add a patch: drop a `<package>--<description>.patch` into `pi/patches/`
+(`git add` it - the flake only sees tracked files). A version bump that shifts
+the patched source fails the dry-run and warns on the next switch, so the
+patch can be rebased.
+
 ## 📂 Nix Guides
 
 `nix` is not easy thing to get started with, but luckily it has a lot of guides available across the web.

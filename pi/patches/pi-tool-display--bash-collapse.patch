@@ -1,0 +1,69 @@
+pi-tool-display: collapse long bash commands
+
+Long bash tool calls rendered every line, drowning the conversation in
+here-docs and one-liner chains. Collapse the command to its first 3 lines with
+a "+N lines" marker while the call is collapsed; the full command returns when
+the tool call is expanded
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+--- a/src/bash-display.ts
++++ b/src/bash-display.ts
+@@ -32,6 +32,7 @@
+ interface BashCallRenderContextLike {
+ 	executionStarted: boolean;
+ 	isPartial: boolean;
++	expanded?: boolean;
+ 	invalidate?: () => void;
+ 	lastComponent?: unknown;
+ 	state?: unknown;
+@@ -136,13 +137,23 @@
+ 	return prefix ? `${prefix} ${command}` : command;
+ }
+ 
++const BASH_CALL_COLLAPSED_LINES = 3;
++
++function clampCommandDisplay(command: string, collapsed: boolean): string {
++	const lines = command.split("\n");
++	if (collapsed || lines.length <= BASH_CALL_COLLAPSED_LINES) return command;
++	const shown = lines.slice(0, BASH_CALL_COLLAPSED_LINES).join("\n");
++	return `${shown}\n… +${lines.length - BASH_CALL_COLLAPSED_LINES} lines`;
++}
++
+ function buildBashCallText(
+ 	args: BashCallArgs,
+ 	theme: BashCallRenderTheme,
+ 	spinnerFrame?: string,
+ 	elapsedMs?: number,
++	expanded?: boolean,
+ ): string {
+-	const commandDisplay = buildCommandDisplay(args);
++	const commandDisplay = clampCommandDisplay(buildCommandDisplay(args), expanded !== true);
+ 	const shellSuffix =
+ 		typeof args.shellPath === "string" &&
+ 		args.shellPath.trim().length > 0 &&
+@@ -174,7 +185,7 @@
+ 
+ 	if (!shouldSpin) {
+ 		stopSpinner(toolCallId, spinnerState);
+-		text.setText(buildBashCallText(args, theme));
++		text.setText(buildBashCallText(args, theme, undefined, undefined, context.expanded));
+ 		return text;
+ 	}
+ 
+@@ -189,6 +200,7 @@
+ 						theme,
+ 						BASH_SPINNER_FRAMES[spinnerState.frameIndex],
+ 						Date.now() - (spinnerState.startedAt ?? Date.now()),
++						context.expanded,
+ 					),
+ 				);
+ 				context.invalidate?.();
+@@ -207,6 +219,6 @@
+ 	const elapsedMs = spinnerState?.startedAt !== undefined
+ 		? Date.now() - spinnerState.startedAt
+ 		: undefined;
+-	text.setText(buildBashCallText(args, theme, spinnerFrame, elapsedMs));
++	text.setText(buildBashCallText(args, theme, spinnerFrame, elapsedMs, context.expanded));
+ 	return text;
+ }

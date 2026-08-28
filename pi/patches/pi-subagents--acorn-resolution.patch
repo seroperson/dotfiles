@@ -1,0 +1,105 @@
+pi-subagents: acorn resolution inside pi embedded runtime
+
+pi is a Bun-compiled binary whose embedded loader hands extension code a
+module base where createRequire() package-specifier resolution fails, so the
+workflow parser dependency declared by pi-subagents stays invisible even when
+correctly installed. Add absolute-path fallbacks: walk up from the real file
+location, probe known user install roots, and finally glob /nix/store for an
+acorn package. On total failure, append diagnostics to
+/tmp/pi-subagents-acorn-debug.log so the host view can be inspected
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+
+--- a/src/workflows/scripted-workflow.ts
++++ b/src/workflows/scripted-workflow.ts
+@@ -1,6 +1,8 @@
+-import { readFileSync } from "node:fs";
++import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+ import { createRequire } from "node:module";
++import { homedir } from "node:os";
+ import { dirname, resolve as resolvePath } from "node:path";
++import { fileURLToPath } from "node:url";
+ import { Worker } from "node:worker_threads";
+ 
+ const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+@@ -1093,22 +1095,67 @@
+ }
+ 
+ function resolveWorkflowParserEntry(): string {
++	const failures: string[] = [];
+ 	try {
+ 		return requireFromPackage.resolve("acorn");
+-	} catch (primaryError) {
+-		// Some runtimes (e.g. Bun-compiled single-file binaries) fail bare
+-		// package-specifier resolution through createRequire while subpath
+-		// resolution still works. Resolve the manifest and derive the
+-		// CommonJS entry from its "main" field instead.
+-		try {
+-			const manifestPath = requireFromPackage.resolve("acorn/package.json");
+-			const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { main?: unknown };
+-			const entry = typeof manifest.main === "string" && manifest.main ? manifest.main : "./dist/acorn.js";
+-			return resolvePath(dirname(manifestPath), entry);
+-		} catch {
+-			throw primaryError;
++	} catch (error) {
++		failures.push(`bare: ${error instanceof Error ? error.message : String(error)}`);
++	}
++	// Some runtimes (e.g. Bun-compiled single-file binaries) fail bare
++	// package-specifier resolution through createRequire while subpath
++	// resolution still works. Resolve the manifest and derive the
++	// CommonJS entry from its "main" field instead.
++	try {
++		const manifestPath = requireFromPackage.resolve("acorn/package.json");
++		const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { main?: unknown };
++		const entry = typeof manifest.main === "string" && manifest.main ? manifest.main : "./dist/acorn.js";
++		return resolvePath(dirname(manifestPath), entry);
++	} catch (error) {
++		failures.push(`subpath: ${error instanceof Error ? error.message : String(error)}`);
++	}
++	// Sandbox loaders can hand import.meta.url a non-file value, which breaks
++	// createRequire entirely. Fall back to absolute locations of the real
++	// install tree so workflowScript keeps working there
++	const absoluteCandidates: string[] = [];
++	try {
++		let dir = dirname(fileURLToPath(import.meta.url));
++		for (let i = 0; i < 8; i++) {
++			absoluteCandidates.push(resolvePath(dir, "node_modules/acorn/dist/acorn.js"));
++			const parent = dirname(dir);
++			if (parent === dir) break;
++			dir = parent;
+ 		}
++	} catch (error) {
++		failures.push(`fileURL: ${error instanceof Error ? error.message : String(error)}`);
++	}
++	const home = homedir();
++	absoluteCandidates.push(
++		resolvePath(home, ".pi/agent/npm/node_modules/acorn/dist/acorn.js"),
++		resolvePath(home, ".pi/agent/npm/node_modules/pi-subagents/node_modules/acorn/dist/acorn.js"),
++	);
++	for (const candidate of absoluteCandidates) {
++		try {
++			if (statSync(candidate).isFile()) return candidate;
++		} catch {}
+ 	}
++	// Last resort: acorn installed through nix into the store
++	try {
++		for (const entryName of readdirSync("/nix/store")) {
++			if (!entryName.startsWith("acorn-")) continue;
++			const candidate = resolvePath("/nix/store", entryName, "lib/node_modules/acorn/dist/acorn.js");
++			try {
++				if (statSync(candidate).isFile()) return candidate;
++			} catch {}
++		}
++	} catch {}
++	try {
++		writeFileSync(
++			"/tmp/pi-subagents-acorn-debug.log",
++			`${new Date().toISOString()} import.meta.url=${String(import.meta.url)} failures=${JSON.stringify(failures)}\n`,
++			{ flag: "a" },
++		);
++	} catch {}
++	throw new Error(`Workflow parser dependency 'acorn' is unavailable from pi-subagents. Tried: ${failures.join(" | ")}`);
+ }
+ 
+ const AUTO_RESUME_PARAM_KEYS = ["acceptance", "agentContract", "index", "intercomBridge", "label", "maxRuntimeMs", "output", "outputMode", "outputSchema", "phase", "skill", "skills", "task", "timeoutMs", "toolBudget", "turnBudget", "worktree"] as const;
