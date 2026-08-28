@@ -1,0 +1,70 @@
+{
+  "provider": {
+    "zai": {
+      "kind": "anthropic",
+      "name": "Z.AI Coding Plan",
+      "options": {
+        "apiKeyRequired": true,
+        "baseURL": "https://api.z.ai/api/anthropic"
+      },
+      "models": {
+        "glm-5.3-flash": { "name": "GLM-5.3-Flash" },
+        "glm-4.7": { "name": "GLM-4.7" },
+        "glm-5.2": { "name": "GLM-5.2" },
+        "glm-5-turbo": { "name": "GLM-5-Turbo" }
+      }
+    }
+  },
+  "model": {
+    "main": "zai/glm-5.3-flash",
+    "lite": "zai/glm-4.7"
+  },
+  "modelStream": {
+    "idleTimeoutMs": 300000
+  },
+  "network": {
+    "timeout": 3000000
+  },
+  "permission": {
+    "mode": "yolo"
+  },
+  "features": {
+    "compact": true,
+    "rewind": true,
+    "subagent": true,
+    "memory": true,
+    "skill": true,
+    "mcp": true
+  },
+  "skills": {
+    "enabled": true,
+    "includeInstructions": true,
+    "roots": ["~/.claude/skills", ".claude/skills"]
+  },
+  "plugins": {
+    "enabled": true
+  },
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash",
+          "hooks": [{ "type": "command", "command": "rtk hook claude" }]
+        }
+      ],
+      "SessionStart": [
+        { "hooks": [{ "type": "command", "command": "sh \"$HOME/.zcode/hooks/herdr.sh\"" }] }
+      ],
+      "UserPromptSubmit": [
+        { "hooks": [{ "type": "command", "command": "sh \"$HOME/.zcode/hooks/herdr.sh\"" }] }
+      ],
+      "Stop": [
+        { "hooks": [{ "type": "command", "command": "sh \"$HOME/.zcode/hooks/herdr.sh\"" }] }
+      ]
+    }
+  },
+  "ui": {
+    "theme": "dark"
+  }
+}
