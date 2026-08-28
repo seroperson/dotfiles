@@ -11,6 +11,13 @@
 
 set -euo pipefail
 
+# Escape hatch for a task that genuinely needs the image (capturing product
+# screenshots): the `claudexs` wrapper sets this. Per-session env rather than a
+# marker file so a forgotten one cannot silently unblock every other session.
+if [[ "${CLAUDE_ALLOW_BROWSER_SCREENSHOT:-}" == "1" && "${1:-}" != "--test" ]]; then
+  exit 0
+fi
+
 REASON='Blocked: `computer` screenshot/zoom is for reading a page, which costs ~15k tokens and is re-read every later turn. Use get_page_text, read_page or find instead. Clicking, typing and scrolling via `computer` are still allowed.'
 
 decide() {
@@ -37,6 +44,10 @@ if [[ "${1:-}" == "--test" ]]; then
   check "type allowed"       '{"tool_input":{"action":"type","text":"hi","tabId":1}}'  0
   check "scroll allowed"     '{"tool_input":{"action":"scroll","tabId":1}}'            0
   check "missing action ok"  '{"tool_input":{"tabId":1}}'                              0
+  # the env hatch short-circuits before decide(), so run the script itself
+  out=$(CLAUDE_ALLOW_BROWSER_SCREENSHOT=1 "$0" <<<'{"tool_input":{"action":"screenshot"}}')
+  if [[ -z "$out" ]]; then echo "  ok   env hatch allows"
+  else echo "  FAIL env hatch (expected no output, got $out)"; fail=1; fi
   exit $fail
 fi
 

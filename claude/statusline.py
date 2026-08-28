@@ -66,6 +66,12 @@ def main():
 
     parts = [f"{BLUE}{model}{RESET}", usage_str]
 
+    # The claudish-to-english plugin bills DeepSeek on every session, whoever
+    # serves it, so show that balance too unless it is already the line above
+    ds_key = os.environ.get("DEEPSEEK_API_KEY")
+    if provider != "deepseek" and ds_key:
+        parts.append(get_usage_str("deepseek", ds_key))
+
     # Append the worktree name, but only when inside a linked git worktree
     worktree = get_worktree(cwd)
     if worktree:
@@ -195,7 +201,7 @@ def get_usage_str(provider: str, token: str) -> str:
 
     if cached:  # refresh failed - reuse the last known good value
         return format_usage(provider, cached["data"])
-    return f"{RED}Usage: N/A{RESET}"
+    return f"{RED}{'ds' if provider == 'deepseek' else 'Usage'}: N/A{RESET}"
 
 
 def cache_path(provider: str) -> Path:
@@ -249,12 +255,12 @@ def format_deepseek_usage(usage_data: dict) -> str:
     """Remaining credit - DeepSeek meters money, not rate-limit windows."""
     infos = usage_data.get("balance_infos") or []
     if not infos:
-        return f"{RED}Balance: N/A{RESET}"
+        return f"{RED}ds: N/A{RESET}"
     info = infos[0]
     try:
         total = float(info.get("total_balance"))
     except (TypeError, ValueError):
-        return f"{RED}Balance: N/A{RESET}"
+        return f"{RED}ds: N/A{RESET}"
 
     if total < DEEPSEEK_BALANCE_LOW:
         color = RED
@@ -262,7 +268,7 @@ def format_deepseek_usage(usage_data: dict) -> str:
         color = YELLOW
     else:
         color = GREEN
-    return f"bal: {color}{total:.2f} {info.get('currency', '')}{RESET}"
+    return f"ds: {color}{total:.2f} {info.get('currency', '')}{RESET}"
 
 
 def format_zai_usage(usage_data: dict) -> str:
