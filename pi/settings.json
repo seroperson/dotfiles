@@ -1,6 +1,6 @@
 {
   "defaultProvider": "zai",
-  "defaultModel": "glm-5.3",
+  "defaultModel": "glm-5.3-flash",
   "skills": [
     "~/.claude/skills"
   ],
@@ -9,22 +9,35 @@
     "deepseek/*"
   ],
   "retry": {
+    "maxRetries": 8,
+    "baseDelayMs": 5000,
     "provider": {
-      "timeoutMs": 3000000
+      "timeoutMs": 3000000,
+      "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "0.84.2",
+  "lastChangelogVersion": "0.84.3",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship",
-    "npm:@quintinshaw/pi-dynamic-workflows",
-    "npm:pi-web-access"
+    "npm:@narumitw/pi-starship@0.52.3",
+    "npm:pi-web-access@0.25.0",
+    "npm:pi-import-claude-history",
+    {
+      "source": "npm:pi-mcp-adapter",
+      "extensions": []
+    },
+    "npm:pi-tool-display",
+    "npm:@xynogen/pix-bash",
+    "npm:@narumitw/pi-goal",
+    "npm:pi-subagents"
   ],
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
+  "showCacheMissNotices": true,
   "enableInstallTelemetry": false,
   "terminal": {
     "showTerminalProgress": true
   },
-  "quietStartup": true
+  "quietStartup": true,
+  "defaultThinkingLevel": "medium"
 }

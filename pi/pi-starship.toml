@@ -1,5 +1,5 @@
 # Pi-native adaptation of Starship's Catppuccin Powerline preset.
-format = "[](red)$brand$model[](bg:peach fg:red)$directory[](bg:yellow fg:peach)$git_worktree$git_status[](fg:yellow bg:green)$thinking[](fg:green bg:sapphire)$context$extension_status"
+format = "[](red)$brand$model[](bg:peach fg:red)$directory(${git_worktree})[](fg:peach bg:green)$thinking[](fg:green bg:sapphire)$context$extension_status"
 palette = "catppuccin_mocha"
 
 [brand]
@@ -21,15 +21,14 @@ truncation_symbol = "…/"
 
 # the branch is already in herdr's sidebar; the linked worktree is what this
 # footer can't get from elsewhere. Same rule as claude/statusline.py - shown
-# only inside a linked worktree, labelled with the checkout's directory name
+# only inside a linked worktree, labelled with the checkout's directory name.
+# git_status is gone, so its yellow segment went with it and the worktree
+# rides inside the peach directory segment instead - no leading space, the
+# directory's trailing one separates them
 [git_worktree]
-format = "[ $symbol $name ]($style)"
+format = "[$symbol $name ]($style)"
 symbol = ""
-style = "fg:crust bg:yellow bold"
-
-[git_status]
-format = "[$all_status$ahead_behind ]($style)"
-style = "fg:crust bg:yellow bold"
+style = "fg:crust bg:peach bold"
 
 [thinking]
 format = "[ $symbol $level ]($style)"
