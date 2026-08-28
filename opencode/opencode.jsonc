@@ -4,7 +4,7 @@
   // opencode looks for ZHIPU_API_KEY, but the key is exported as ZAI_API_KEY to
   // match the claudexz / piz setup - so point the provider at that var instead.
   // zai-coding-plan is the global (api.z.ai) coding-plan entry rather than the
-  // mainland zhipuai-coding-plan one, and is the only catalog entry with glm-5.3
+  // mainland zhipuai-coding-plan one, and lists glm-5.3-flash
   "provider": {
     "zai-coding-plan": {
       // blanks the "Z.AI Coding Plan" label opencode prints beside the model
@@ -17,7 +17,7 @@
   },
 
 
-  "model": "zai-coding-plan/glm-5.3",
+  "model": "zai-coding-plan/glm-5.3-flash",
   // cheap calls only (title generation and the like), mirroring the
   // CLAUDE_CODE_SUBAGENT_MODEL split in the claudex* wrappers
   "small_model": "zai-coding-plan/glm-4.7"
