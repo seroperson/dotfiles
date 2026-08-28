@@ -1,6 +1,12 @@
 {
   "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5",
+    "CLAUDISH_PROVIDER": "anthropic",
+    "CLAUDISH_ANTHROPIC_URL": "https://api.deepseek.com/anthropic",
+    "CLAUDISH_MODEL": "deepseek-v4-flash",
+    "CLAUDISH_MAX_TOKENS": "8192",
+    "CLAUDISH_MODE": "replace",
+    "NO_PROXY": "api.deepseek.com"
   },
   "permissions": {
     "allow": [
@@ -43,8 +49,9 @@
       "Update(*:*)",
       "Write(*)"
     ],
-    "defaultMode": "default"
+    "defaultMode": "bypassPermissions"
   },
+  "model": "opus[1m]",
   "hooks": {
     "PreToolUse": [
       {
@@ -107,12 +114,13 @@
     "andrej-karpathy-skills@karpathy-skills": false,
     "claude-mem@thedotmack": false,
     "frontend-design@claude-plugins-official": false,
-    "ui-ux-pro-max@ui-ux-pro-max-skill": true,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": false,
     "grafana-core@grafana-skills": false,
     "grafana-lgtm@grafana-skills": false,
     "open-code-review@open-code-review": false,
     "superpowers@claude-plugins-official": false,
-    "ponytail@ponytail": true
+    "ponytail@ponytail": true,
+    "claudish-to-english@gvzdv-plugins": true
   },
   "extraKnownMarketplaces": {
     "claude-code-lsps": {
@@ -162,6 +170,12 @@
         "source": "github",
         "repo": "DietrichGebert/ponytail"
       }
+    },
+    "gvzdv-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "gvzdv/claudish-to-english"
+      }
     }
   },
   "effortLevel": "xhigh",
@@ -172,7 +186,5 @@
   "editorMode": "normal",
   "preferredNotifChannel": "notifications_disabled",
   "remoteControlAtStartup": false,
-  "agentPushNotifEnabled": true,
-  "defaultMode": "bypassPermissions",
-  "dangerouslySkipPermissions": true
+  "agentPushNotifEnabled": true
 }

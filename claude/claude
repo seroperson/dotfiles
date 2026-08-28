@@ -1,0 +1,11 @@
+#!/usr/bin/env zsh
+# herdr recovers claude panes without an interactive shell, so the proxy
+# auto-detect from .zshrc never runs there and API requests leave WSL
+# unproxied (403). Detect here, then exec the real binary
+
+source "$HOME/.config/zsh/proxy.zsh"
+_proxy_auto_enable
+# replace-mode rewrites have no built-in marker, so the custom prompt adds one;
+# if the file is missing the plugin silently falls back to its default prompt
+export CLAUDISH_PROMPT_FILE="$HOME/.claude/claudish-prompt.txt"
+exec "$HOME/.nix-profile/bin/claude" "$@"

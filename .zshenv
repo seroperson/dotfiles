@@ -85,6 +85,10 @@ export ENABLE_LSP_TOOL=1
 
 [ -f "$ZDOTDIR/machine-based.zshenv" ] && source "$ZDOTDIR/machine-based.zshenv"
 
+# claudish-to-english talks to DeepSeek through its Anthropic-compatible
+# endpoint, but only reads CLAUDISH_ANTHROPIC_KEY / ANTHROPIC_API_KEY
+[ -n "$DEEPSEEK_API_KEY" ] && export CLAUDISH_ANTHROPIC_KEY="$DEEPSEEK_API_KEY"
+
 # }}}
 
 # {{{ proxy
