@@ -240,7 +240,8 @@
         "llm-agents": "llm-agents",
         "nix-claude-code": "nix-claude-code",
         "nixpkgs": "nixpkgs_4",
-        "nixpkgs-unstable": "nixpkgs-unstable"
+        "nixpkgs-unstable": "nixpkgs-unstable",
+        "ui-ux-pro-max": "ui-ux-pro-max"
       }
     },
     "rust-overlay": {
@@ -297,6 +298,22 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "ui-ux-pro-max": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788333299,
+        "narHash": "sha256-/QPgx6jeshqEGWV/PBxyjzizmGb3wNT6tdgI0Q4DoUY=",
+        "owner": "nextlevelbuilder",
+        "repo": "ui-ux-pro-max-skill",
+        "rev": "e2effd57755d580318cce65ea1b2f98d896d5d40",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nextlevelbuilder",
+        "repo": "ui-ux-pro-max-skill",
         "type": "github"
       }
     }

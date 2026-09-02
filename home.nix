@@ -42,6 +42,7 @@ in
 
   imports = [
     ./nix/tmux.nix
+    ./nix/claude-skills.nix
   ];
 
   home = {
@@ -211,10 +212,9 @@ in
   home.file.".claude/keybindings.json" = {
     source = fileReference ./claude/keybindings.json;
   };
-  home.file.".claude/skills" = {
-    source = fileReference ./claude/skills;
-    recursive = true;
-  };
+  # ~/.claude/skills is deliberately absent here: those skills are upstream
+  # content, pinned as a flake input and linked by nix/claude-skills.nix
+
   # settings.json references these by path, so they have to travel with it
   home.file.".claude/hooks" = {
     source = fileReference ./claude/hooks;
