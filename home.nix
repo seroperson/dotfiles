@@ -166,9 +166,19 @@ in
     # Linux-only: helm 4.2.0's darwin build is broken and uncached
     kubernetes-helm
     pinentry-all
+    # CDP browser for pi-chrome-devtools; driven headless (no WSLg here)
+    chromium
+    # chromium headless finds zero system fonts on bare WSL, which renders
+    # screenshot text as tofu; keep a base set in the profile
+    dejavu_fonts
+    noto-fonts
+    noto-fonts-color-emoji
   ]) ++ onDarwin (with pkgs.unstable; [
     pinentry_mac
   ]);
+
+  # wire the profile fonts above into fontconfig so chromium (and fc-list) sees them
+  fonts.fontconfig.enable = pkgs.stdenv.isLinux;
 
   # selects which multiplexer zsh autostarts (zsh/soft/multiplexer.zsh)
   home.sessionVariables = {
@@ -243,6 +253,20 @@ in
   # of waiting for the next home-manager switch
   home.file.".local/share/bin/pi" = {
     source = fileReference ./pi/pi;
+  };
+
+  # pi-chrome-devtools launches its managed browser headed and has no headless
+  # option; this WSL2 box has no display, so browser.executablePath in the
+  # machine-owned ~/.pi/agent/pi-chrome-devtools.json points here instead.
+  # Linux-only, like the chromium it wraps
+  home.file.".local/share/bin/chromium-cdp" = pkgs.lib.mkIf pkgs.stdenv.isLinux {
+    source = fileReference ./pi/chromium-cdp;
+  };
+
+  # see pi/fontconfig.conf header: without this file fontconfig finds no fonts.
+  # Linux-only: darwin has a working default config this would shadow
+  home.file.".config/fontconfig/fonts.conf" = pkgs.lib.mkIf pkgs.stdenv.isLinux {
+    source = fileReference ./pi/fontconfig.conf;
   };
 
   # pi keeps its state in ~/.pi/agent, not XDG

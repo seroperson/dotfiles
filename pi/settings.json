@@ -20,6 +20,7 @@
   "theme": "dark",
   "packages": [
     "npm:@narumitw/pi-starship@0.52.3",
+    "npm:@narumitw/pi-chrome-devtools@0.53.1",
     "npm:pi-web-access@0.25.0",
     "npm:pi-import-claude-history",
     {

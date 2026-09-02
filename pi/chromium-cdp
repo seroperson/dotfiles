@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# pi-chrome-devtools spawns its managed browser with fixed args and no headless
+# option; on this WSL2 box there is no display, so inject headless flags before
+# the args the extension passes. FONTCONFIG_FILE is needed because a default
+# fontconfig lookup finds zero fonts on bare WSL (no /etc/fonts) and text
+# renders as tofu in screenshots
+export FONTCONFIG_FILE="$HOME/.config/fontconfig/fonts.conf"
+exec "$HOME/.nix-profile/bin/chromium" --headless --disable-gpu "$@"
