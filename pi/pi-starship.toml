@@ -47,9 +47,13 @@ symbol = "󰍛"
 [extension_status]
 format = "[$statuses]($style)"
 style = "fg:crust bg:sapphire bold"
+# single space, not the default bullet: the session name from
+# extensions/session-name.ts has to flow into zai-usage's first arrow
+separator = " "
 
 [extension_status.icons]
 zai-usage = ""
+session = ""
 
 [[context.display]]
 threshold = 0

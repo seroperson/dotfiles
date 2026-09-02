@@ -10,13 +10,15 @@
  * their own pane and every row in the agents sidebar stays distinct
  * (usagebar composes "Tab・Pane" from both labels). Renames once per
  * session: later turns describe follow-ups, and a manual prefix+shift+r
- * rename must win.
+ * rename must win. A /name outranks both: it re-renames the same surface
+ * live and survives /resume, and clearing it restores the first-prompt
+ * label.
  */
 
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const MAX_LABEL = 40;
 
@@ -64,13 +66,78 @@ export default function (pi: ExtensionAPI) {
 
 	let tui = false;
 	let renamed = false;
+	let claimedTab = false;
+	let named = false;
+
+	const sessionName = () => {
+		const name = pi.getSessionName();
+		if (typeof name !== "string") return undefined;
+		// control bytes survive /name via scripting and would corrupt the label
+		const text = name.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
+		return text || undefined;
+	};
+
+	const applyLabel = (label: string) => {
+		if (tabId && claimedTab) {
+			execFile("herdr", ["tab", "rename", tabId, label], () => {});
+			return;
+		}
+		if (!tabId) {
+			execFile("herdr", ["pane", "rename", paneId, label], () => {});
+			return;
+		}
+		execFile("herdr", ["tab", "get", tabId], (_error, stdout) => {
+			let tab: any;
+			try {
+				tab = JSON.parse(stdout)?.result?.tab;
+			} catch {
+				return;
+			}
+			// a fresh tab's default label is its ordinal in the workspace ("3"),
+			// not its public number - any purely numeric label is a default one
+			if (!tab?.label || /^[0-9]+$/.test(tab.label)) {
+				claimedTab = true;
+				execFile("herdr", ["tab", "rename", tabId, label], () => {});
+			} else {
+				execFile("herdr", ["pane", "rename", paneId, label], () => {});
+			}
+		});
+	};
+
+	// the /name label rides ahead of the first-prompt one; clearing it falls
+	// back to that label, recomputed from the session file
+	const publishName = (ctx?: ExtensionContext) => {
+		const name = sessionName();
+		if (name) {
+			named = true;
+			applyLabel(toLabel(name));
+			return;
+		}
+		if (!named) return;
+		named = false;
+		const file = ctx?.sessionManager?.getSessionFile?.();
+		if (typeof file !== "string") return;
+		try {
+			const text = firstUserText(file);
+			// no prompts yet: nothing to restore, the next settle names it
+			if (text) applyLabel(toLabel(text));
+		} catch {
+			// unreadable session file: keep the current label
+		}
+	};
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx?.mode === "tui") tui = true;
+		// a named session keeps its label across /resume
+		if (tui && sessionName()) publishName(ctx);
+	});
+
+	pi.on("session_info_changed", (_event, ctx) => {
+		if (tui) publishName(ctx);
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {
-		if (!tui || renamed) return;
+		if (!tui || renamed || sessionName()) return;
 		const file = ctx?.sessionManager?.getSessionFile?.();
 		if (typeof file !== "string") return;
 		try {
@@ -78,25 +145,7 @@ export default function (pi: ExtensionAPI) {
 			const label = text ? toLabel(text) : "";
 			if (!label) return;
 			renamed = true;
-			if (!tabId) {
-				execFile("herdr", ["pane", "rename", paneId, label], () => {});
-				return;
-			}
-			execFile("herdr", ["tab", "get", tabId], (_error, stdout) => {
-				let tab: any;
-				try {
-					tab = JSON.parse(stdout)?.result?.tab;
-				} catch {
-					return;
-				}
-				// a fresh tab's default label is its ordinal in the workspace ("3"),
-				// not its public number - any purely numeric label is a default one
-				const unclaimed = !tab?.label || /^[0-9]+$/.test(tab.label);
-				const args = unclaimed
-					? ["tab", "rename", tabId, label]
-					: ["pane", "rename", paneId, label];
-				execFile("herdr", args, () => {});
-			});
+			applyLabel(label);
 		} catch {
 			// unreadable session file: keep the default label
 		}

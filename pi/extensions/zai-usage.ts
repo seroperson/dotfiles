@@ -12,11 +12,13 @@
  * every status in a single style, so the boundary arrows, both blocks and the
  * cap are painted with raw SGR codes embedded in this text - which is why
  * pi-starship.toml's root format ends at $extension_status with no cap of its
- * own, and why this must stay the only extension publishing a footer status:
- * statuses are joined with " • " inside one styled group, and anything after
- * the cap would float loose. Colors come from pi-starship.toml's active
- * palette, read through smol-toml by absolute path because pi's compiled-Bun
- * runtime never touches disk for bare specifiers (see smol-toml-resolve.ts)
+ * own, and why this must stay the last extension publishing a footer status:
+ * statuses share one styled group, and anything after the cap would float
+ * loose. claude-mcp.ts ("mcp") and session-name.ts ("session") are the other
+ * two publishers, both ahead of this one through alphabetical load order.
+ * Colors come from pi-starship.toml's active palette, read through smol-toml
+ * by absolute path because pi's compiled-Bun runtime never touches disk for
+ * bare specifiers (see smol-toml-resolve.ts)
  */
 
 import { createRequire } from "node:module";
