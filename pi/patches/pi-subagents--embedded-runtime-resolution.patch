@@ -1,15 +1,17 @@
-pi-subagents: acorn resolution inside pi embedded runtime
+pi-subagents: acorn + jiti resolution inside pi embedded runtime
 
 pi is a Bun-compiled binary whose embedded loader hands extension code a
-module base where createRequire() package-specifier resolution fails, so the
-workflow parser dependency declared by pi-subagents stays invisible even when
-correctly installed. Add absolute-path fallbacks: walk up from the real file
-location, probe known user install roots, and finally glob /nix/store for an
-acorn package. On total failure, append diagnostics to
-/tmp/pi-subagents-acorn-debug.log so the host view can be inspected
+module base where createRequire() package-specifier resolution fails, so two
+pi-subagents dependencies stay invisible even when correctly installed:
+- scripted-workflow.ts: acorn (workflowScript parser) - absolute-path
+  fallbacks: walk up from the real file location, probe known user install
+  roots, glob /nix/store for an acorn package, log diagnostics to
+  /tmp/pi-subagents-acorn-debug.log on total failure
+- async-execution.ts: jiti (async subagent runner CLI) - the same
+  absolute-location probes added to resolveJitiCliPath
 
-Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
-applyPiPatches)
+Applied by pi/patches/apply.sh (home.nix applyPiPatches + the pi wrapper)
+Re-applied automatically after: pi update npm:pi-subagents
 
 --- a/src/workflows/scripted-workflow.ts
 +++ b/src/workflows/scripted-workflow.ts
@@ -103,3 +105,31 @@ applyPiPatches)
  }
  
  const AUTO_RESUME_PARAM_KEYS = ["acceptance", "agentContract", "index", "intercomBridge", "label", "maxRuntimeMs", "output", "outputMode", "outputSchema", "phase", "skill", "skills", "task", "timeoutMs", "toolBudget", "turnBudget", "worktree"] as const;
+--- a/src/runs/background/async-execution.ts
++++ b/src/runs/background/async-execution.ts
+@@ -112,6 +112,25 @@
+ 			return createRequire(piEntry).resolve("jiti/package.json");
+ 		},
+ 		() => piPackageRoot ? path.join(piPackageRoot, "node_modules", "jiti", "package.json") : undefined,
++		// Embedded runtimes can break every bare-specifier resolution above; probe
++		// absolute install-tree locations directly (same failure class as acorn)
++		() => {
++			try {
++				let dir = path.dirname(fileURLToPath(import.meta.url));
++				for (let i = 0; i < 8; i++) {
++					const candidate = path.join(dir, "node_modules", "jiti", "package.json");
++					if (fs.existsSync(candidate)) return candidate;
++					const parent = path.dirname(dir);
++					if (parent === dir) break;
++					dir = parent;
++				}
++			} catch {
++				return undefined;
++			}
++			return undefined;
++		},
++		() => path.join(os.homedir(), ".pi", "agent", "npm", "node_modules", "jiti", "package.json"),
++		() => path.join(os.homedir(), ".pi", "agent", "npm", "node_modules", "pi-subagents", "node_modules", "jiti", "package.json"),
+ 	];
+ 	for (const candidate of candidates) {
+ 		try {

@@ -30,7 +30,9 @@
     "npm:pi-tool-display",
     "npm:@xynogen/pix-bash",
     "npm:@narumitw/pi-goal",
-    "npm:pi-subagents"
+    "npm:pi-subagents",
+    "npm:speak-like-you-eat",
+    "npm:pi-annotate"
   ],
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
@@ -40,5 +42,8 @@
     "showTerminalProgress": true
   },
   "quietStartup": true,
-  "defaultThinkingLevel": "medium"
+  "defaultThinkingLevel": "medium",
+  "modelThinkingLevels": {
+    "zai/glm-5.3-flash": "high"
+  }
 }
