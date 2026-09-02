@@ -202,7 +202,7 @@ in
   home.file.".claude/CLAUDE.md" = {
     source = fileReference ./claude/CLAUDE.md;
   };
-  # CLAUDE.md pulls this in with `@RTK.md`, so it has to sit beside it
+  # reference-only: nothing loads this into context, CLAUDE.md just points at it
   home.file.".claude/RTK.md" = {
     source = fileReference ./claude/RTK.md;
   };

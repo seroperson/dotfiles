@@ -1,6 +1,7 @@
 {
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "CLAUDISH_PROVIDER": "anthropic",
     "CLAUDISH_ANTHROPIC_URL": "https://api.deepseek.com/anthropic",
     "CLAUDISH_MODEL": "deepseek-v4-flash",
@@ -99,6 +100,8 @@
     ]
   },
   "enableArtifact": false,
+  "includeGitInstructions": false,
+  "autoMemoryEnabled": false,
   "statusLine": {
     "type": "command",
     "command": "python3 /home/seroperson/.claude/statusline.py",
@@ -119,7 +122,7 @@
     "grafana-lgtm@grafana-skills": false,
     "open-code-review@open-code-review": false,
     "superpowers@claude-plugins-official": false,
-    "ponytail@ponytail": true,
+    "ponytail@ponytail": false,
     "claudish-to-english@gvzdv-plugins": true
   },
   "extraKnownMarketplaces": {
