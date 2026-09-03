@@ -483,6 +483,27 @@ in
     }
   );
 
+  # the MCP server behind the browser annotations had no supervisor, so it died
+  # with whatever shell happened to start it
+  systemd.user.services = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+    vibe-annotations = {
+      Unit = {
+        Description = "Vibe Annotations server (browser annotations to MCP)";
+        After = [ "network.target" ];
+      };
+      Service = {
+        # not Type=forking: the npx wrapper stays in the foreground supervising
+        # its child, so there is no fork-and-exit for systemd to wait on
+        Environment = [ "PATH=${config.home.profileDirectory}/bin" ];
+        ExecStart = "${config.home.profileDirectory}/bin/npx -y vibe-annotations-server start";
+        ExecStop = "${config.home.profileDirectory}/bin/npx -y vibe-annotations-server stop";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
+  };
+
   # Let Home Manager install and manage itself.
   programs.home-manager.enable = true;
 }
