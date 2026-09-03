@@ -13,7 +13,7 @@ export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
 # keep gnupg (config, keys, sockets) under XDG instead of ~/.gnupg
 export GNUPGHOME="$XDG_CONFIG_HOME/gnupg"
 
-export PATH=$PATH:$HOME/.local/share/bin:$HOME/.local/bin:$HOME/.nix-profile/bin:/opt/cuda/bin:$HOME/.cargo/bin
+export PATH=$PATH:$HOME/.local/share/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.nix-profile/bin:/opt/cuda/bin:$HOME/.cargo/bin
 
 # }}}
 

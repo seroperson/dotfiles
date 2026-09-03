@@ -124,10 +124,12 @@ in
     jdt-language-server
 
     # JS
+    # v24; the only node on PATH since fnm was dropped - nothing here needs a
+    # second version, and fnm's shell hook never ran in non-interactive shells,
+    # so node silently differed depending on how a process was spawned
     nodejs
     yarn
     bun
-    fnm # like nvm, but better
     pnpm
     openspec # spec-driven dev CLI
 
@@ -204,6 +206,15 @@ in
   home.file.".zshenv" = {
     source = fileReference ./.zshenv;
   };
+
+  # the nix node's global prefix is its own store path, so `npm install -g`
+  # cannot write there. Point it at a writable dir instead - in .npmrc rather
+  # than an env var because npm reads this whatever spawned it, while
+  # hm-session-vars.sh is only sourced from .zshrc (interactive shells).
+  # ${HOME} is expanded by npm itself, so this stays platform-neutral
+  home.file.".npmrc".text = ''
+    prefix=''${HOME}/.npm-global
+  '';
 
   # Claude Code and pi both keep state next to their config, so only the config
   # files are linked here - credentials, history, projects and plugins stay
@@ -314,7 +325,7 @@ in
   # zcode is the odd one out: no nix package fits. `zcode` in nixpkgs and in the
   # llm-agents flake is the Electron desktop app, and the terminal client is an
   # npm-only unofficial repack of the same runtime, so it is installed with
-  # `npm install -g zcode-app-cli@latest` into the fnm-managed node (>=22.19).
+  # `npm install -g zcode-app-cli@latest` into ~/.npm-global (see .npmrc above).
   # Only its config is versioned here; sessions, credentials, the plugin store
   # and the skill/memory dirs stay machine-local under ~/.zcode.
   # force: unlike Claude Code and pi, zcode rewrites this file by replacing it

@@ -132,9 +132,6 @@ export GPG_TTY=$TTY
 # background so it never blocks ZLE (see proxy.zsh).
 zsh-defer _proxy_auto_enable
 
-# Setup fnm
-zsh-defer -c 'eval "$(fnm env --use-on-cd --shell zsh)"'
-
 # rbenv init
 zsh-defer -c 'eval "$(rbenv init - --no-rehash zsh)"'
 
