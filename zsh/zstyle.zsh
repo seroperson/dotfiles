@@ -23,6 +23,15 @@ zstyle ':autocomplete:*' recent-dirs no
 
 # }}}
 
+# {{{ cd completion
+
+# repo worktrees (worktree-cd.zsh) come before plain directories - zsh-autocomplete's
+# global group-order does not know the tag, and unlisted groups sort last
+zstyle ':completion:*:*:cd:*' group-order \
+  worktrees local-directories directories directory-stack path-directories named-directories
+
+# }}}
+
 
 # {{{ zaw configuration
 #     github.com/zsh-users/zaw#key-binds-and-styles
