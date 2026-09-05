@@ -16,7 +16,7 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "0.84.3",
+  "lastChangelogVersion": "0.84.4",
   "theme": "dark",
   "packages": [
     "npm:@narumitw/pi-starship@0.54.0",
