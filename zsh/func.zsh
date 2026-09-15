@@ -189,6 +189,43 @@ gauth() {
     "$ssh_info"
 }
 
+# caches the credentials a commit or push needs, so neither stops to ask later:
+# signs an empty payload to prime gpg-agent (7-day TTL, see gnupg/gpg-agent.conf
+# in home.nix) and ssh-adds every key a gauth profile declares
+unlock() {
+  local rc=0 key var ssh_key fp loaded
+
+  key="$(git config user.signingkey 2>/dev/null)"
+  if [ -z "$key" ]; then
+    echo "unlock: user.signingkey not set, skipping gpg" >&2
+    rc=1
+  elif gpg --local-user "$key" --sign --output /dev/null < /dev/null; then
+    echo "unlock: gpg $key cached"
+  else
+    rc=1
+  fi
+
+  if [ -z "$SSH_AUTH_SOCK" ]; then
+    echo "unlock: no ssh-agent running, skipping ssh keys" >&2
+    return 1
+  fi
+
+  loaded="$(ssh-add -l 2>/dev/null)"
+  for var in ${(M)${(k)parameters}:#GAUTH_*_SSH_KEY}; do
+    ssh_key="${(P)var}"
+    [ -f "$ssh_key" ] || continue
+    # compare fingerprints so an already-loaded key is not re-prompted
+    fp="$(ssh-keygen -lf "$ssh_key" 2>/dev/null | awk '{print $2}')"
+    if [ -n "$fp" ] && print -r -- "$loaded" | grep -qF "$fp"; then
+      echo "unlock: ssh ${ssh_key:t} already loaded"
+    else
+      ssh-add "$ssh_key" || rc=1
+    fi
+  done
+
+  return $rc
+}
+
 # wraps git so `git co <branch>` cd's into an existing worktree for that branch
 # (git aliases run in a subshell and cannot change the parent shell's cwd, so the
 # behavior lives here while `co` and `wt-path` stay declared in git/config)
