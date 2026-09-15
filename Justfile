@@ -20,5 +20,15 @@ switch-osx:
 # update flake inputs, then rebuild the Linux generation
 update-linux: update switch-linux
 
+# run the hourly restic backup now, in the foreground
+backup:
+    systemctl --user start --wait restic-backups-local.service
+    journalctl --user -u restic-backups-local.service -n 20 --no-pager
+
+# list restic snapshots
+backup-list:
+    restic -r /mnt/d/wsl-backups/restic \
+      --password-file ~/.config/restic/password snapshots
+
 # update flake inputs, then rebuild the macOS generation
 update-osx: update switch-osx
