@@ -51,6 +51,23 @@
         "type": "github"
       }
     },
+    "dcg": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1789062573,
+        "narHash": "sha256-KkdNrJvqA6jYXyeBcwd+e1wb51n3CHHJP5LDfL3YivM=",
+        "owner": "Dicklesworthstone",
+        "repo": "destructive_command_guard",
+        "rev": "061426c8b0885fd2d65349c1d411c41ee419ba70",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Dicklesworthstone",
+        "repo": "destructive_command_guard",
+        "rev": "061426c8b0885fd2d65349c1d411c41ee419ba70",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
@@ -236,6 +253,7 @@
     "root": {
       "inputs": {
         "agf": "agf",
+        "dcg": "dcg",
         "herdr": "herdr",
         "home-manager": "home-manager",
         "llm-agents": "llm-agents",

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/dcg-guard.sh",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

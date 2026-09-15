@@ -61,6 +61,11 @@
           {
             "type": "command",
             "command": "rtk hook claude"
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/dcg-guard.sh",
+            "timeout": 15
           }
         ]
       },

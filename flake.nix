@@ -42,6 +42,12 @@
       url = "github:subinium/agf/v0.14.1";
       flake = false;
     };
+    # not in nixpkgs and ships no nix expression; built in nix/guard.nix. Pinned
+    # to a commit rather than a tag: upstream tags lag the manifest by releases
+    dcg = {
+      url = "github:Dicklesworthstone/destructive_command_guard/061426c8b0885fd2d65349c1d411c41ee419ba70";
+      flake = false;
+    };
     # the design skills shared by Claude Code, pi and zcode; source-only input
     # (no nix expression upstream), deployed by nix/claude-skills.nix. Tracks
     # the default branch: this is prose and data, not a binary, so a bad bump
@@ -52,7 +58,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, ui-ux-pro-max, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, ui-ux-pro-max, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
@@ -69,6 +75,7 @@
             llmAgents = llm-agents.packages.${system};
             herdrUpstream = herdr.packages.${system}.herdr;
             agfSrc = agf;
+            dcgSrc = dcg;
             skillsSrc = ui-ux-pro-max;
             # platform package filters, used inline in home.nix as
             # `onLinux [ ... ]` / `onDarwin [ ... ]` (each yields [] off-platform)

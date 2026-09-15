@@ -43,6 +43,7 @@ in
   imports = [
     ./nix/tmux.nix
     ./nix/claude-skills.nix
+    ./nix/guard.nix
   ];
 
   home = {
