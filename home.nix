@@ -44,6 +44,7 @@ in
     ./nix/tmux.nix
     ./nix/claude-skills.nix
     ./nix/backup.nix
+    ./nix/maintenance.nix
     ./nix/guard.nix
   ];
 

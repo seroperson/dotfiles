@@ -30,5 +30,9 @@ backup-list:
     restic -r /mnt/d/wsl-backups/restic \
       --password-file ~/.config/restic/password snapshots
 
+# delete stale node_modules and target dirs under ~/Development
+sweep-builds:
+    sweep-builds
+
 # update flake inputs, then rebuild the macOS generation
 update-osx: update switch-osx
