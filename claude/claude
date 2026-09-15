@@ -5,6 +5,9 @@
 
 source "$HOME/.config/zsh/proxy.zsh"
 _proxy_auto_enable
+# claudish-to-english is on unless told otherwise, so pin it off here; one
+# `CLAUDISH_ENABLED=1 claude` brings the rewrites back for that session
+export CLAUDISH_ENABLED="${CLAUDISH_ENABLED:-0}"
 # replace-mode rewrites have no built-in marker, so the custom prompt adds one;
 # if the file is missing the plugin silently falls back to its default prompt
 export CLAUDISH_PROMPT_FILE="$HOME/.claude/claudish-prompt.txt"

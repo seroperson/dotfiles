@@ -7,6 +7,9 @@
 # shell, which a .zshrc hook would miss
 pi="$HOME/.nix-profile/bin/pi"
 [ -x "$pi" ] || pi="$(command -v pi)"
+# speak-like-you-eat is claudish for pi; both wrappers pin the same switch off,
+# so `CLAUDISH_ENABLED=1 pi` is what brings the rewrites back (see pi/patches)
+export CLAUDISH_ENABLED="${CLAUDISH_ENABLED:-0}"
 case "$1" in
 update | install | uninstall | remove)
   "$pi" "$@"

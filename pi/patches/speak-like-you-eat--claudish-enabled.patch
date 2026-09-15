@@ -1,0 +1,26 @@
+speak-like-you-eat: obey CLAUDISH_ENABLED
+
+The extension takes its enabled flag from slye.json alone, so rewrites cannot be
+switched off per launch. Force enabled:false when CLAUDISH_ENABLED=0 - the same
+variable the claude wrapper uses to pin claudish-to-english off - and leave
+slye.json itself untouched, so /slye still shows the model it would use
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -548,7 +548,13 @@
+
+ async function loadConfig(ctx: ExtensionContext): Promise<EffectiveConfig> {
+   const paths = getConfigPaths(ctx);
+-  return loadEffectiveConfig(paths.global, paths.project, ctx.isProjectTrusted());
++  const effective = await loadEffectiveConfig(paths.global, paths.project, ctx.isProjectTrusted());
++  // CLAUDISH_ENABLED is the shared off switch with claudish-to-english; keep the
++  // model so session_start reports "disabled" instead of warning about setup
++  if (process.env.CLAUDISH_ENABLED === "0" && effective.kind === "valid") {
++    return { ...effective, config: { ...effective.config, enabled: false } };
++  }
++  return effective;
+ }
+
+ function getConfigPaths(ctx: ExtensionContext): SlyePaths {

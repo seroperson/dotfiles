@@ -69,7 +69,8 @@ def main():
     # The claudish-to-english plugin bills DeepSeek on every session, whoever
     # serves it, so show that balance too unless it is already the line above
     ds_key = os.environ.get("DEEPSEEK_API_KEY")
-    if provider != "deepseek" and ds_key:
+    claudish_on = os.environ.get("CLAUDISH_ENABLED", "1") != "0"
+    if claudish_on and provider != "deepseek" and ds_key:
         parts.append(get_usage_str("deepseek", ds_key))
 
     # Append the worktree name, but only when inside a linked git worktree
