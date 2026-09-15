@@ -83,6 +83,10 @@ in
     pkgs.claude-code
     llmAgents.opencode # AI coding agent for the terminal
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
+    # deliberately not llmAgents.codex, unlike the two above: it has no binary
+    # cache reachable as a non-trusted user, so every bump is a long rust build
+    # from source, while the nixpkgs one substitutes and tracks within days
+    codex # OpenAI coding agent CLI
     herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
@@ -349,6 +353,27 @@ in
   home.file.".zcode/hooks" = {
     source = fileReference ./zcode/hooks;
     recursive = true;
+  };
+
+  # codex keeps sessions, auth and its sqlite state in ~/.codex beside this, so
+  # only the config is versioned. Symlinked, not generated: `codex mcp add` and
+  # folder-trust writes go through the link into the repo, as Claude Code's do
+  home.file.".codex/config.toml" = {
+    source = fileReference ./codex/config.toml;
+  };
+  home.file.".codex/AGENTS.md" = {
+    source = fileReference ./claude/CLAUDE.md;
+  };
+  # codex has no config key for extra skill roots, so the whole directory is
+  # linked rather than one entry per skill - that way hand-written skills placed
+  # next to the upstream ones reach codex too, as they already do pi and zcode
+  home.file.".codex/skills".source =
+    config.lib.file.mkOutOfStoreSymlink
+      "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills";
+
+  # same missing-proxy problem as the claude wrapper above
+  home.file.".local/share/bin/codex" = {
+    source = fileReference ./codex/codex;
   };
 
   xdg.mime.enable = false;

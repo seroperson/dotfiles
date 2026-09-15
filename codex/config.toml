@@ -1,0 +1,10 @@
+# Every other agent here runs fully bypassed because dcg guards its shell calls.
+# dcg cannot read codex's `exec_command` payload, so codex keeps its own sandbox
+# as the guard and only drops the approval prompts
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+
+# same server as the vibe-annotations entry in ~/.claude.json; codex takes
+# streamable HTTP servers as a bare url, stdio ones as command + args
+[mcp_servers.vibe-annotations]
+url = "http://127.0.0.1:3846/mcp"

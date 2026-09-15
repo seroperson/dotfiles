@@ -161,7 +161,8 @@ nix-repl> builtins.attrNames homeConfigurations.seroperson
 
 ## 🧠 Agent skills
 
-Claude Code, `pi` and `zcode` share one skill set through `~/.claude/skills`.
+Claude Code, `pi`, `zcode` and `codex` share one skill set through
+`~/.claude/skills`.
 The skills themselves are **not** vendored here - they come from
 [`nextlevelbuilder/ui-ux-pro-max-skill`][21], pinned as a source-only flake
 input and linked per skill by `nix/claude-skills.nix`:

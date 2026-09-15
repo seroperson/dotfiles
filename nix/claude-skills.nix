@@ -2,9 +2,10 @@
 # rather than vendored: it is ~5MB of upstream content that we never edit, and
 # flake.lock is already how every other external source in this repo is pinned.
 #
-# All three agents share one skill set through ~/.claude/skills - pi points its
-# skills path there (pi/settings.json) and zcode its roots (zcode/config.json),
-# which is why this cannot ride on Claude Code's plugin marketplace.
+# All four agents share one skill set through ~/.claude/skills - pi points its
+# skills path there (pi/settings.json), zcode its roots (zcode/config.json) and
+# codex symlinks its whole skills dir at it (home.nix), which is why this cannot
+# ride on Claude Code's plugin marketplace.
 #
 # To add or drop a skill, edit the list below. To move to a newer upstream:
 # `nix flake update ui-ux-pro-max` (or `just update`, which bumps every input),
