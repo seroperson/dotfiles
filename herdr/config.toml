@@ -31,6 +31,13 @@ tab_bar_right_separator = " · "
 # prompt. Either way there is a label worth showing instead of the tab number,
 # and all of them are near-black by default
 show_agent_labels_on_pane_borders = true
+
+[ui.sound]
+# guiApplications=false in .wslconfig leaves no WSLg PulseServer, and none of
+# the players herdr shells out to (paplay/pw-play/ffplay/mpg123/mpv) exist, so
+# every Done/Request notification only logged a warning instead of playing
+enabled = false
+
 [ui.sidebar.agents]
 # usagebar (herdr-agent-usage) publishes $limit (plan window left) and
 # $context (context window used) as pane metadata; merged into the rows above.
