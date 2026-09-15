@@ -20,6 +20,26 @@
 - Never use `—` long dash in comments or documentation, use just a single dash
   `-`.
 
+# Comments
+
+Default to NO comment. Code that needs a comment usually needs a better name or
+a smaller function.
+
+- Write a comment ONLY for a non-obvious *why*: an invariant, a workaround, a
+  constraint that is not visible from the code itself.
+- Never restate what the code does. If the comment paraphrases the line below
+  it, delete it.
+- One line. If a why needs a paragraph it belongs in a commit message, a design
+  doc or an issue, not the source.
+- No file-header prose blocks, no section-banner comments, no docstring or
+  XML-doc essays on self-explanatory declarations.
+- Never comment the change itself ("now uses X instead of Y") - git holds that.
+- When editing existing code, do not add comments to lines you did not change.
+- This is enforced, not just asked: Claude Code judges each edit in a PreToolUse
+  prompt hook, pi with the pi/extensions/comment-guard.ts heuristic. A rejected
+  edit comes back with the offending comment quoted - condense it and resend,
+  never work around the guard.
+
 # RTK
 
 - Token-heavy commands (git, ls, gh, kubectl, ...) are rewritten through `rtk`

@@ -77,6 +77,16 @@
             "command": "/home/seroperson/.claude/hooks/no-browser-screenshot.sh"
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun /home/seroperson/.claude/hooks/comment-guard.ts",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [
