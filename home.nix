@@ -95,6 +95,7 @@ in
     gdu # Disk Usage
     radare2
     rtk # Improved CLI tools for LLMs
+    tree # busybox's applet cannot parse the -I that `rtk tree` injects
     steamguard-cli # bayouledger tools
 
     # using unwrapped nvim allows you to easily use it outside of NixOS

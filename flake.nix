@@ -99,13 +99,6 @@
                   unstable = import nixpkgs-unstable {
                     inherit (self.stdenv.hostPlatform) system;
                     inherit (self) config;
-                    # rtk 0.43.0 test build fails under -D warnings (upstream
-                    # dead-code in the test cfg); skip its check phase until fixed
-                    overlays = [
-                      (final: prev: {
-                        rtk = prev.rtk.overrideAttrs (_: { doCheck = false; });
-                      })
-                    ];
                   };
                 })
               ];
