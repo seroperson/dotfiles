@@ -51,6 +51,18 @@ a smaller function.
   rewriting yet; the full command reference sits in `~/.claude/RTK.md`, which is
   not loaded into context
 
+# Waiting
+
+- Never use `sleep`, alone or chained (`sleep 5; curl ...`). It holds the turn
+  open with nothing running. To wait on a port, `curl --retry-connrefused
+  --retry 10` does the retrying; to wait on a command, run it in the background
+  and act on the notification when it finishes.
+- Rejected in both agents: Claude Code with its PreToolUse hook, pi with the
+  pi/extensions/no-sleep.ts extension. Both run `claude/hooks/no-sleep.sh`, so
+  the pattern lives in that one file.
+- Claude Code only: `run_in_background` on the Bash tool, then its task
+  notification, or `TaskOutput` with `block: true`.
+
 # Browser work (Claude Code only)
 
 - Never use the `screenshot` or `zoom` actions of `computer` - they are the only
