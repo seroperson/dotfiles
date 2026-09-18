@@ -271,6 +271,28 @@ piz() {
     pi --provider zai --model glm-5.3-flash "$@"
 }
 
+# Import a Claude Code session into pi and land in it immediately. The TUI
+# drops slash-prefixed startup messages, so the import runs headless (print
+# mode does execute them), scoped to the one extension it needs - the full
+# set hangs headless runs - and the TUI then reopens on the written session
+# file. Import failures are silent in print mode, hence the diff. Args match
+# /import-claude: session id, id prefix, or .jsonl path, plus --mode/--turns
+picr() {
+	emulate -L zsh
+	local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
+	local -a before after fresh
+	before=(~/.pi/agent/sessions/*/*.jsonl(N))
+	pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $*"
+	after=(~/.pi/agent/sessions/*/*.jsonl(N))
+	fresh=(${after:|before})
+	(( $#fresh )) || {
+		echo "picr: import produced no session (bad id or no importable turns)" >&2
+		return 1
+	}
+	fresh=("${(On)fresh}")
+	pi --session "$fresh[1]"
+}
+
 # opencode equivalents. --auto is its --dangerously-skip-permissions: it
 # auto-approves anything not explicitly denied in opencode.jsonc
 ocds() {

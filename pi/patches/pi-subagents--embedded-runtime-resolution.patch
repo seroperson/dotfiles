@@ -8,24 +8,25 @@ pi-subagents dependencies stay invisible even when correctly installed:
   roots, glob /nix/store for an acorn package, log diagnostics to
   /tmp/pi-subagents-acorn-debug.log on total failure
 - async-execution.ts: jiti (async subagent runner CLI) - the same
-  absolute-location probes added to resolveJitiCliPath
+  absolute-location probes added to resolveJitiCliPath, plus the node:os
+  import its homedir candidates need
 
 Applied by pi/patches/apply.sh (home.nix applyPiPatches + the pi wrapper)
-Re-applied automatically after: pi update npm:pi-subagents
+Rebased onto pi-subagents 0.68.0
 
 --- a/src/workflows/scripted-workflow.ts
 +++ b/src/workflows/scripted-workflow.ts
 @@ -1,6 +1,8 @@
--import { readFileSync } from "node:fs";
-+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+-import { accessSync, constants, readFileSync, realpathSync, statSync } from "node:fs";
++import { accessSync, constants, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
  import { createRequire } from "node:module";
 +import { homedir } from "node:os";
  import { dirname, resolve as resolvePath } from "node:path";
 +import { fileURLToPath } from "node:url";
  import { Worker } from "node:worker_threads";
- 
- const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-@@ -1093,22 +1095,67 @@
+ import { DEFAULT_GLOBAL_CONCURRENCY_LIMIT, Semaphore } from "../runs/shared/parallel-utils.ts";
+ import { HOST_STEP_MAX_COUNT } from "../runs/shared/host-step-status.ts";
+@@ -1874,22 +1876,67 @@
  }
  
  function resolveWorkflowParserEntry(): string {
@@ -104,11 +105,19 @@ Re-applied automatically after: pi update npm:pi-subagents
 +	throw new Error(`Workflow parser dependency 'acorn' is unavailable from pi-subagents. Tried: ${failures.join(" | ")}`);
  }
  
- const AUTO_RESUME_PARAM_KEYS = ["acceptance", "agentContract", "index", "intercomBridge", "label", "maxRuntimeMs", "output", "outputMode", "outputSchema", "phase", "skill", "skills", "task", "timeoutMs", "toolBudget", "turnBudget", "worktree"] as const;
+ const AUTO_RESUME_PARAM_KEYS = ["acceptance", "agentContract", "baseRef", "index", "intercomBridge", "label", "lane", "maxRuntimeMs", "output", "outputMode", "outputSchema", "phase", "skill", "skills", "task", "timeoutMs", "toolBudget", "worktree"] as const;
 --- a/src/runs/background/async-execution.ts
 +++ b/src/runs/background/async-execution.ts
-@@ -112,6 +112,25 @@
- 			return createRequire(piEntry).resolve("jiti/package.json");
+@@ -8,6 +8,7 @@
+ import * as path from "node:path";
+ import { fileURLToPath } from "node:url";
+ import * as nodeModule from "node:module";
++import * as os from "node:os";
+ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+ import { discoverAgents, formatUnknownAgentError, unknownAgentDiagnosticContext, type AgentConfig, type UnknownAgentDiagnosticContext } from "../../agents/agents.ts";
+ import { createAtomicJsonWriter, writePrivateAtomicJson } from "../../shared/atomic-json.ts";
+@@ -137,6 +138,25 @@
+ 			return nodeModule.createRequire(piEntry).resolve("jiti/package.json");
  		},
  		() => piPackageRoot ? path.join(piPackageRoot, "node_modules", "jiti", "package.json") : undefined,
 +		// Embedded runtimes can break every bare-specifier resolution above; probe

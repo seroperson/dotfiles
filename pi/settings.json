@@ -19,9 +19,9 @@
   "lastChangelogVersion": "0.85.1",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship@0.55.0",
-    "npm:@narumitw/pi-chrome-devtools@0.53.1",
-    "npm:pi-web-access@0.28.0",
+    "npm:@narumitw/pi-starship@0.56.1",
+    "npm:@narumitw/pi-chrome-devtools@0.53.2",
+    "npm:pi-web-access@0.29.0",
     "npm:pi-import-claude-history",
     {
       "source": "npm:pi-mcp-adapter",
