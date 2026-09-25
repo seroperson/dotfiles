@@ -34,5 +34,9 @@ backup-list:
 sweep-builds:
     sweep-builds
 
+# reopen herdr tabs lost in the last crash that are not open now (--dry-run to preview)
+herdr-restore *ARGS:
+    python3 herdr/restore-crashed-tabs.py {{ARGS}}
+
 # update flake inputs, then rebuild the macOS generation
 update-osx: update switch-osx
