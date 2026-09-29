@@ -35,8 +35,9 @@ a smaller function.
   XML-doc essays on self-explanatory declarations.
 - Never comment the change itself ("now uses X instead of Y") - git holds that.
 - When editing existing code, do not add comments to lines you did not change.
-- This is enforced, not just asked: Claude Code judges each edit in a PreToolUse
-  prompt hook, pi with the pi/extensions/comment-guard.ts heuristic. A rejected
+- This is enforced, not just asked: Claude Code with the
+  claude/hooks/comment-guard.ts PreToolUse hook, pi with the
+  pi/extensions/comment-guard.ts extension, both heuristics. A rejected
   edit comes back with the offending comment quoted - condense it and resend,
   never work around the guard.
 
