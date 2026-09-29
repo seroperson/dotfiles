@@ -15,3 +15,6 @@ url = "http://127.0.0.1:3846/mcp"
 
 [features]
 hooks = true
+
+[projects."/home/seroperson/.dotfiles"]
+trust_level = "trusted"
