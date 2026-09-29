@@ -98,7 +98,7 @@ in
     gitlab-runner # GitLab CI runner (registered locally, runs via launchd)
     gdu # Disk Usage
     radare2
-    rtk # Improved CLI tools for LLMs
+    llmAgents.rtk # Improved CLI tools for LLMs (nixpkgs lags behind `rtk hook codex`)
     tree # busybox's applet cannot parse the -I that `rtk tree` injects
     steamguard-cli # bayouledger tools
 
