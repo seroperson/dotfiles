@@ -136,7 +136,6 @@
     "andrej-karpathy-skills@karpathy-skills": false,
     "claude-mem@thedotmack": false,
     "frontend-design@claude-plugins-official": false,
-    "ui-ux-pro-max@ui-ux-pro-max-skill": false,
     "grafana-core@grafana-skills": false,
     "grafana-lgtm@grafana-skills": false,
     "open-code-review@open-code-review": false,
@@ -161,12 +160,6 @@
       "source": {
         "source": "github",
         "repo": "thedotmack/claude-mem"
-      }
-    },
-    "ui-ux-pro-max-skill": {
-      "source": {
-        "source": "github",
-        "repo": "nextlevelbuilder/ui-ux-pro-max-skill"
       }
     },
     "grafana-skills": {

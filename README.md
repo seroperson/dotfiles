@@ -162,18 +162,7 @@ nix-repl> builtins.attrNames homeConfigurations.seroperson
 ## 🧠 Agent skills
 
 Claude Code, `pi`, `zcode` and `codex` share one skill set through
-`~/.claude/skills`.
-The skills themselves are **not** vendored here - they come from
-[`nextlevelbuilder/ui-ux-pro-max-skill`][21], pinned as a source-only flake
-input and linked per skill by `nix/claude-skills.nix`:
-
-- to enable or disable one, edit the `enabled` list in that file
-- to move to a newer upstream: `nix flake update ui-ux-pro-max`, then
-  `just switch-linux`
-- to roll a bad bump back: revert `flake.lock` and switch again
-
-Hand-written skills can live next to them: `~/.claude/skills` is a real
-directory, only its upstream entries are store symlinks.
+`~/.claude/skills`, a plain directory for hand-written skills.
 
 ## 🩹 Local patches
 
@@ -223,4 +212,3 @@ Here are some of them:
 [18]: https://github.com/rupa/z
 [19]: https://github.com/zimfw/zimfw
 [20]: https://seroperson.me/2024/01/16/managing-dotfiles-with-nix/
-[21]: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
