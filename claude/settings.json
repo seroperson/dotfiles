@@ -52,7 +52,7 @@
     ],
     "defaultMode": "bypassPermissions"
   },
-  "model": "claude-fable-5[1m]",
+  "model": "opus[1m]",
   "hooks": {
     "PreToolUse": [
       {
@@ -184,9 +184,8 @@
       }
     }
   },
-  "effortLevel": "xhigh",
   "modelSettings": {
-    "claude-fable-5": {
+    "claude-fable-5-1": {
       "effortLevel": "xhigh"
     }
   },
