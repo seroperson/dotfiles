@@ -54,17 +54,17 @@
     "dcg": {
       "flake": false,
       "locked": {
-        "lastModified": 1789062573,
-        "narHash": "sha256-KkdNrJvqA6jYXyeBcwd+e1wb51n3CHHJP5LDfL3YivM=",
+        "lastModified": 1790388112,
+        "narHash": "sha256-TzaQDp3m1pHUUCJMzzqztsM7GHS31vzpFpCj4E9WW3U=",
         "owner": "Dicklesworthstone",
         "repo": "destructive_command_guard",
-        "rev": "061426c8b0885fd2d65349c1d411c41ee419ba70",
+        "rev": "5ed0250a5a3811bdb639dde128fd0d3872a9de8f",
         "type": "github"
       },
       "original": {
         "owner": "Dicklesworthstone",
         "repo": "destructive_command_guard",
-        "rev": "061426c8b0885fd2d65349c1d411c41ee419ba70",
+        "rev": "5ed0250a5a3811bdb639dde128fd0d3872a9de8f",
         "type": "github"
       }
     },

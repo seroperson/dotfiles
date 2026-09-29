@@ -1,18 +1,18 @@
 { pkgs, dcgSrc, ... }:
 let
-  # tags lag the manifest badly upstream (newest tag v0.9.4 vs Cargo.toml
-  # 0.14.3), so the flake input pins a commit and the version comes from there
+  # upstream tags lag head by days, so the flake input pins a commit and the
+  # version comes from the manifest at that commit
   dcg = pkgs.unstable.rustPlatform.buildRustPackage {
     pname = "dcg";
-    version = "0.14.3";
+    version = "0.14.4";
     src = dcgSrc;
     cargoLock.lockFile = "${dcgSrc}/Cargo.lock";
     # build.rs reads git metadata through vergen_gix, which a flake source
     # tarball does not carry; these are its documented override
     env = {
-      DSR_RELEASE_GIT_SHA = "061426c8b0885fd2d65349c1d411c41ee419ba70";
+      DSR_RELEASE_GIT_SHA = "5ed0250a5a3811bdb639dde128fd0d3872a9de8f";
       # build.rs asserts this equals v<Cargo version>, not a real upstream tag
-      DSR_RELEASE_GIT_REF = "v0.14.3";
+      DSR_RELEASE_GIT_REF = "v0.14.4";
     };
     doCheck = false;
   };

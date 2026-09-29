@@ -45,7 +45,7 @@
     # not in nixpkgs and ships no nix expression; built in nix/guard.nix. Pinned
     # to a commit rather than a tag: upstream tags lag the manifest by releases
     dcg = {
-      url = "github:Dicklesworthstone/destructive_command_guard/061426c8b0885fd2d65349c1d411c41ee419ba70";
+      url = "github:Dicklesworthstone/destructive_command_guard/5ed0250a5a3811bdb639dde128fd0d3872a9de8f";
       flake = false;
     };
     # the design skills shared by Claude Code, pi and zcode; source-only input
