@@ -8,6 +8,17 @@
     "zai/*",
     "deepseek/*"
   ],
+  "compaction": {
+    "modelOverrides": {
+      "zai/glm-5.2": { "reserveTokens": 600000 },
+      "zai/glm-5.2-highspeed": { "reserveTokens": 600000 },
+      "zai/glm-5.3": { "reserveTokens": 600000 },
+      "zai/glm-5.3-flash": { "reserveTokens": 600000 },
+      "zai/glm-5.3-highspeed": { "reserveTokens": 600000 },
+      "deepseek/deepseek-flash": { "reserveTokens": 600000 },
+      "deepseek/deepseek-v4-pro": { "reserveTokens": 600000 }
+    }
+  },
   "retry": {
     "maxRetries": 8,
     "baseDelayMs": 5000,
