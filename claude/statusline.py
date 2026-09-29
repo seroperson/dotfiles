@@ -30,6 +30,9 @@ USAGE_APIS = {
 }
 USAGE_THRESHOLD_HIGH = 80
 USAGE_THRESHOLD_MEDIUM = 50
+# absolute, not percent: on a 1M window 50% is already 500k re-read every turn
+CONTEXT_TOKENS_HIGH = 400_000
+CONTEXT_TOKENS_MEDIUM = 200_000
 # DeepSeek is pay-as-you-go, so what matters is money left rather than a percentage
 DEEPSEEK_BALANCE_LOW = 5.0
 DEEPSEEK_BALANCE_MEDIUM = 20.0
@@ -71,6 +74,10 @@ def main():
 
     parts = [f"{BLUE}{model}{RESET}", usage_str]
 
+    ctx = get_context_str(data.get("context_window") or {})
+    if ctx:
+        parts.append(ctx)
+
     # The claudish-to-english plugin bills DeepSeek on every session, whoever
     # serves it, so show that balance too unless it is already the line above
     ds_key = os.environ.get("DEEPSEEK_API_KEY")
@@ -84,6 +91,20 @@ def main():
         parts.append(f"{CYAN}⎇ {worktree}{RESET}")
 
     print(" | ".join(parts))
+
+
+def get_context_str(context_window: dict) -> str | None:
+    percentage = context_window.get("used_percentage")
+    if percentage is None:
+        return None
+    tokens = context_window.get("total_input_tokens") or 0
+    if tokens >= CONTEXT_TOKENS_HIGH:
+        color = RED
+    elif tokens >= CONTEXT_TOKENS_MEDIUM:
+        color = YELLOW
+    else:
+        color = GREEN
+    return f"ctx: {color}{percentage:.0f}% ({tokens / 1000:.0f}k){RESET}"
 
 
 def rate_limits_to_usage(rate_limits: dict) -> dict:
