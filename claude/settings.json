@@ -127,11 +127,8 @@
     "padding": 0
   },
   "enabledPlugins": {
-    "rust-analyzer@claude-code-lsps": false,
-    "metals@claude-code-lsps": false,
     "code-simplifier@claude-plugins-official": true,
     "claude-code-setup@claude-plugins-official": false,
-    "jdtls-lsp@claude-plugins-official": false,
     "code-review@claude-plugins-official": true,
     "andrej-karpathy-skills@karpathy-skills": false,
     "claude-mem@thedotmack": false,
@@ -144,12 +141,6 @@
     "claudish-to-english@gvzdv-plugins": true
   },
   "extraKnownMarketplaces": {
-    "claude-code-lsps": {
-      "source": {
-        "source": "github",
-        "repo": "Piebald-AI/claude-code-lsps"
-      }
-    },
     "karpathy-skills": {
       "source": {
         "source": "github",

@@ -5,7 +5,6 @@
 - If I'm asking for a project overview, be sure to include a little table showing
   how to build, how to test and how to run / apply linting and formatting (if
   any).
-- If LSP is available, consider using it when acceptable.
 
 # Safety
 
