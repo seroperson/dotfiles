@@ -57,12 +57,17 @@ def main():
 
     # Fetch usage from whichever provider is serving this session
     provider = detect_provider()
-    token = get_token(provider)
-
-    if token:
-        usage_str = get_usage_str(provider, token)
+    rate_limits = data.get("rate_limits")
+    # stdin only carries rate_limits after the first API response, so the
+    # OAuth fetch stays as the fallback
+    if provider == "anthropic" and rate_limits:
+        usage_str = format_usage(provider, rate_limits_to_usage(rate_limits))
     else:
-        usage_str = f"{RED}No credentials{RESET}"
+        token = get_token(provider)
+        if token:
+            usage_str = get_usage_str(provider, token)
+        else:
+            usage_str = f"{RED}No credentials{RESET}"
 
     parts = [f"{BLUE}{model}{RESET}", usage_str]
 
@@ -79,6 +84,13 @@ def main():
         parts.append(f"{CYAN}⎇ {worktree}{RESET}")
 
     print(" | ".join(parts))
+
+
+def rate_limits_to_usage(rate_limits: dict) -> dict:
+    return {
+        window: {"utilization": (rate_limits.get(window) or {}).get("used_percentage")}
+        for window in ("five_hour", "seven_day")
+    }
 
 
 def get_worktree(cwd: str) -> str | None:
