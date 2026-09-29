@@ -34,7 +34,7 @@
     # pinned to a preview tag: bumps are explicit - pick the newest tag at
     # https://github.com/herdrdev/herdr/releases and swap it below
     herdr = {
-      url = "github:herdrdev/herdr/preview-2026-08-17-1147e60bc0a4";
+      url = "github:herdrdev/herdr/preview-2026-09-21-0ff0f27e2226";
     };
     # not in nixpkgs and ships no nix expression; source-only input built in
     # home.nix via rustPlatform.buildRustPackage
