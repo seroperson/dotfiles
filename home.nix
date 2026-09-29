@@ -27,9 +27,14 @@ let
   # source flake input, reusing its Cargo.lock so no hash pinning is needed
   agf = pkgs.unstable.rustPlatform.buildRustPackage {
     pname = "agf";
-    version = "0.14.1";
+    version = "0.15.1";
     src = agfSrc;
     cargoLock.lockFile = "${agfSrc}/Cargo.lock";
+    # its PTY tests drive the built binary through a python3 helper that screen-
+    # scrapes the TUI with pyte
+    nativeCheckInputs = [ (pkgs.unstable.python3.withPackages (ps: [ ps.pyte ])) ];
+    # the replay suite asserts wcwidth is exactly 0.2.13; nixpkgs ships 0.8.2
+    checkFlags = [ "--skip=terminal_screen_replays_diff_and_partial_frames" ];
   };
 in
 {

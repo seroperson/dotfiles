@@ -3,16 +3,16 @@
     "agf": {
       "flake": false,
       "locked": {
-        "lastModified": 1787017626,
-        "narHash": "sha256-KHXyJlomRGVNmL890J/LLFGqYydeKxThXeQwlb48U1w=",
+        "lastModified": 1788879155,
+        "narHash": "sha256-5DcVbKgQ+GwVlXuxmqHKFPCtcnrrW8jsiTyrULiutc8=",
         "owner": "subinium",
         "repo": "agf",
-        "rev": "1c5fb0b5af5e41ff681c4772c6dfded760ac987c",
+        "rev": "8aedb4f71f02a02d2e95b569741457ffc6569635",
         "type": "github"
       },
       "original": {
         "owner": "subinium",
-        "ref": "v0.14.1",
+        "ref": "v0.15.1",
         "repo": "agf",
         "type": "github"
       }

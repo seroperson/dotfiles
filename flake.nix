@@ -39,7 +39,7 @@
     # not in nixpkgs and ships no nix expression; source-only input built in
     # home.nix via rustPlatform.buildRustPackage
     agf = {
-      url = "github:subinium/agf/v0.14.1";
+      url = "github:subinium/agf/v0.15.1";
       flake = false;
     };
     # not in nixpkgs and ships no nix expression; built in nix/guard.nix. Pinned
