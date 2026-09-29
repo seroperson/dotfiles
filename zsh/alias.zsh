@@ -173,7 +173,7 @@ claudex() {
     # Context/subagent env pinned explicitly so this wrapper differs from
     # claudexds/claudexz only by model and base URL - the fewer axes that
     # differ across relaunch styles, the more cache survives a resume
-    ANTHROPIC_MODEL="claude-opus-5[1m]" \
+    ANTHROPIC_MODEL="opus[1m]" \
         claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-5"}}' \
                --dangerously-skip-permissions "$@"
 }
