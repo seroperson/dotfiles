@@ -363,6 +363,10 @@ in
   home.file.".codex/config.toml" = {
     source = fileReference ./codex/config.toml;
   };
+  # herdr also writes its SessionStart hook here, through the link like config.toml
+  home.file.".codex/hooks.json" = {
+    source = fileReference ./codex/hooks.json;
+  };
   home.file.".codex/AGENTS.md" = {
     source = fileReference ./claude/CLAUDE.md;
   };

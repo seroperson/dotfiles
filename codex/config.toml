@@ -8,3 +8,6 @@ sandbox_mode = "workspace-write"
 # streamable HTTP servers as a bare url, stdio ones as command + args
 [mcp_servers.vibe-annotations]
 url = "http://127.0.0.1:3846/mcp"
+
+[features]
+hooks = true
