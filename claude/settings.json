@@ -9,6 +9,7 @@
     "CLAUDISH_MODE": "replace",
     "NO_PROXY": "api.deepseek.com"
   },
+  "includeGitInstructions": false,
   "permissions": {
     "allow": [
       "Bash(PORT=:*)",
@@ -119,8 +120,6 @@
     ]
   },
   "enableArtifact": false,
-  "includeGitInstructions": false,
-  "autoMemoryEnabled": false,
   "statusLine": {
     "type": "command",
     "command": "python3 /home/seroperson/.claude/statusline.py",
@@ -192,6 +191,7 @@
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
   "tui": "fullscreen",
+  "autoMemoryEnabled": false,
   "skipDangerousModePermissionPrompt": true,
   "editorMode": "normal",
   "preferredNotifChannel": "notifications_disabled",
