@@ -16,12 +16,12 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "0.85.1",
+  "lastChangelogVersion": "0.87.1",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship@0.56.1",
-    "npm:@narumitw/pi-chrome-devtools@0.53.2",
-    "npm:pi-web-access@0.29.0",
+    "npm:@narumitw/pi-starship@0.56.3",
+    "npm:@narumitw/pi-chrome-devtools@0.53.4",
+    "npm:pi-web-access@0.30.0",
     "npm:pi-import-claude-history",
     {
       "source": "npm:pi-mcp-adapter",
