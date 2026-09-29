@@ -78,6 +78,10 @@ def main():
     if ctx:
         parts.append(ctx)
 
+    session = get_session_str(data)
+    if session:
+        parts.append(session)
+
     # The claudish-to-english plugin bills DeepSeek on every session, whoever
     # serves it, so show that balance too unless it is already the line above
     ds_key = os.environ.get("DEEPSEEK_API_KEY")
@@ -112,6 +116,23 @@ def rate_limits_to_usage(rate_limits: dict) -> dict:
         window: {"utilization": (rate_limits.get(window) or {}).get("used_percentage")}
         for window in ("five_hour", "seven_day")
     }
+
+
+def get_session_str(data: dict) -> str | None:
+    parts = []
+    cost = (data.get("cost") or {}).get("total_cost_usd")
+    if cost is not None:
+        parts.append(f"${cost:.2f}")
+
+    cache = data.get("prompt_cache") or {}
+    hit_ratio = cache.get("hit_ratio")
+    if cache.get("warm") is False:
+        parts.append(f"cache: {YELLOW}cold{RESET}")
+    elif hit_ratio is not None:
+        percentage = hit_ratio * 100
+        parts.append(f"cache: {get_usage_color(100 - percentage)}{percentage:.0f}%{RESET}")
+
+    return " ".join(parts) or None
 
 
 def get_worktree(cwd: str) -> str | None:
