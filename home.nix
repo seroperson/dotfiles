@@ -197,6 +197,9 @@ in
   # selects which multiplexer zsh autostarts (zsh/soft/multiplexer.zsh)
   home.sessionVariables = {
     TERMINAL_MULTIPLEXER = multiplexer;
+    # bun (pi) honors HTTP_PROXY, so loopback MCP servers need an explicit bypass
+    NO_PROXY = "127.0.0.1,localhost";
+    no_proxy = "127.0.0.1,localhost";
   } // (
     # LD_LIBRARY_PATH is a no-op on macOS (the dyld loader ignores it), so these
     # native-linking hints only make sense on Linux
