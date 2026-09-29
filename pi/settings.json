@@ -32,7 +32,7 @@
     "npm:@narumitw/pi-goal",
     "npm:pi-subagents",
     "npm:speak-like-you-eat",
-    "npm:pi-annotate"
+    "git:github.com/fitchmultz/pi-change-working-dir@v0.4.3"
   ],
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
