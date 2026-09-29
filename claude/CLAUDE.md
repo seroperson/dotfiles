@@ -43,9 +43,9 @@ a smaller function.
 # RTK
 
 - Token-heavy commands (git, ls, gh, kubectl, ...) are rewritten through `rtk`
-  transparently before they run, in both agents: Claude Code does it with its
-  PreToolUse hook, pi with the pi/extensions/rtk-rewrite.ts extension. Both ask
-  rtk itself (`rtk hook check`), so the rewrite rules live in rtk alone.
+  transparently before they run: Claude Code, zcode and codex do it with a
+  PreToolUse hook, pi with the pi/extensions/rtk-rewrite.ts extension. All ask rtk itself
+  (`rtk hook check`), so the rewrite rules live in rtk alone.
 - To see raw unfiltered output for debugging: `rtk proxy <cmd>`.
 - `rtk gain` shows measured savings, `rtk discover` finds commands it is not
   rewriting yet; the full command reference sits in `~/.claude/RTK.md`, which is
