@@ -5,6 +5,7 @@
 # that blocks unconditionally.
 # `dcg hook` rather than bare `dcg`: the latter rewrites settings.json to a raw
 # store path on every run, which a later nix GC turns into a broken hook
+# --batch: plain hook mode signals allow by printing nothing, which a crash also does
 
 set -uo pipefail
 
@@ -24,7 +25,7 @@ command -v dcg >/dev/null 2>&1 || deny "dcg not on PATH"
 command -v jq >/dev/null 2>&1 || deny "jq not on PATH, cannot validate verdict"
 command -v timeout >/dev/null 2>&1 || deny "timeout not on PATH"
 
-verdict=$(printf '%s' "$input" | timeout "$GUARD_TIMEOUT" dcg hook 2>/dev/null)
+verdict=$(printf '%s' "$input" | jq -c . | timeout "$GUARD_TIMEOUT" dcg hook --batch 2>/dev/null)
 status=$?
 [ "$status" -eq 124 ] && deny "dcg timed out after ${GUARD_TIMEOUT}s"
 

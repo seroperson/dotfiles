@@ -5,12 +5,13 @@ const TIMEOUT_MS = 5000;
 
 type Verdict = { allow: boolean; reason: string };
 
-// `dcg hook` rather than bare `dcg`: the latter writes nothing at all on allow
-// and rewrites claude/settings.json to a store path a later nix GC breaks.
+// `dcg hook` rather than bare `dcg`: the latter rewrites claude/settings.json
+// to a store path a later nix GC breaks. --batch because every other mode
+// signals allow by printing nothing, which a crash also does
 // Unlike comment-guard.ts this fails closed - no verdict means block
 function ask(command: string): Promise<Verdict> {
 	return new Promise((done) => {
-		const child = execFile("dcg", ["hook"], { timeout: TIMEOUT_MS }, (error, stdout) => {
+		const child = execFile("dcg", ["hook", "--batch"], { timeout: TIMEOUT_MS }, (error, stdout) => {
 			// deny exits non-zero, so stdout is parsed before error is consulted
 			let decision: string | undefined;
 			let rule: string | undefined;
