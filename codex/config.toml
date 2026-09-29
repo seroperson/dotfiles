@@ -4,6 +4,10 @@
 approval_policy = "never"
 sandbox_mode = "workspace-write"
 
+# rtk records history and tee'd raw output here; without it `rtk gain` misses codex
+[sandbox_workspace_write]
+writable_roots = ["/home/seroperson/.local/share/rtk"]
+
 # same server as the vibe-annotations entry in ~/.claude.json; codex takes
 # streamable HTTP servers as a bare url, stdio ones as command + args
 [mcp_servers.vibe-annotations]
