@@ -132,7 +132,6 @@
     "claude-code-setup@claude-plugins-official": false,
     "code-review@claude-plugins-official": true,
     "andrej-karpathy-skills@karpathy-skills": false,
-    "claude-mem@thedotmack": false,
     "frontend-design@claude-plugins-official": false,
     "grafana-core@grafana-skills": false,
     "grafana-lgtm@grafana-skills": false,
@@ -146,12 +145,6 @@
       "source": {
         "source": "github",
         "repo": "forrestchang/andrej-karpathy-skills"
-      }
-    },
-    "thedotmack": {
-      "source": {
-        "source": "github",
-        "repo": "thedotmack/claude-mem"
       }
     },
     "grafana-skills": {
