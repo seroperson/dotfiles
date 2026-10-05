@@ -13,6 +13,10 @@ export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
 # keep gnupg (config, keys, sockets) under XDG instead of ~/.gnupg
 export GNUPGHOME="$XDG_CONFIG_HOME/gnupg"
 
+# disposable tool state goes under ~/.cache, which the backup skips
+export GRADLE_USER_HOME="$XDG_CACHE_HOME/gradle"
+export CHROME_CONFIG_HOME="$XDG_CACHE_HOME"
+
 export PATH=$PATH:$HOME/.local/share/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.nix-profile/bin:/opt/cuda/bin:$HOME/.cargo/bin
 
 # }}}

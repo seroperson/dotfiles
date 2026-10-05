@@ -25,6 +25,10 @@ backup:
     systemctl --user start --wait restic-backups-local.service
     journalctl --user -u restic-backups-local.service -n 20 --no-pager
 
+# repack the latest snapshot into D:\wsl-backups\wsl-backup.tar now
+backup-archive:
+    systemctl --user start --wait wsl-backup-archive.service
+
 # list restic snapshots
 backup-list:
     restic -r /mnt/d/wsl-backups/restic \
