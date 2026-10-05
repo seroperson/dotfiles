@@ -56,14 +56,14 @@
       linuxSystem = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${linuxSystem};
 
-      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory, multiplexer ? "herdr" }:
+      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory, multiplexer ? "herdr", proxy ? false }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in
         home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
           extraSpecialArgs = {
-            inherit useSymlinks homeDirectory username dotfilesDirectory multiplexer;
+            inherit useSymlinks homeDirectory username dotfilesDirectory multiplexer proxy;
             llmAgents = llm-agents.packages.${system};
             herdrUpstream = herdr.packages.${system}.herdr;
             agfSrc = agf;
@@ -168,6 +168,7 @@
           homeDirectory = "/home/seroperson/";
           username = "seroperson";
           dotfilesDirectory = "/home/seroperson/.dotfiles";
+          proxy = true;
         };
         "seroperson@darwin" = myHomeManagerConfiguration {
           system = "aarch64-darwin";
@@ -177,6 +178,7 @@
           # home-manager asserts $USER == username
           username = "daniil.sivak.2";
           dotfilesDirectory = "/Users/daniil.sivak/.dotfiles";
+          proxy = true;
         };
       };
     };

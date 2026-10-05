@@ -73,7 +73,7 @@ in
       # carries it along with what lives outside $HOME
       backupPrepareCommand = ''
         set -euo pipefail
-        mkdir -p ${home}/.local/state/wsl-restore
+        mkdir -p ${home}/.local/state/wsl-restore /mnt/d/wsl-backups
         /usr/bin/pacman -Qqen > ${home}/.local/state/wsl-restore/pacman-native.txt
         /usr/bin/pacman -Qqem > ${home}/.local/state/wsl-restore/pacman-foreign.txt || true
         install -m644 ${../windows/restore-wsl.cmd} /mnt/d/wsl-backups/restore-wsl.cmd

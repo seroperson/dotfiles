@@ -94,6 +94,6 @@ export LS_COLORS="di=34;40:ln=35;40:so=32;40:pi=33;40:"
 
 # {{{ proxy
 
-[ -f "$ZDOTDIR/proxy.zsh" ] && source "$ZDOTDIR/proxy.zsh"
+[ -f "$XDG_CONFIG_HOME/proxy/proxy.zsh" ] && source "$XDG_CONFIG_HOME/proxy/proxy.zsh"
 
 # }}}

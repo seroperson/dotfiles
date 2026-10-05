@@ -131,7 +131,7 @@ export GPG_TTY=$TTY
 
 # Proxy auto-enable - cache-only body; slow WSL host detection runs in the
 # background so it never blocks ZLE (see proxy.zsh).
-zsh-defer _proxy_auto_enable
+(( $+functions[_proxy_auto_enable] )) && zsh-defer _proxy_auto_enable
 
 # rbenv init
 zsh-defer -c 'eval "$(rbenv init - --no-rehash zsh)"'

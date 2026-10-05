@@ -3,6 +3,6 @@
 # auto-detect from .zshrc never runs there and API requests leave WSL
 # unproxied (403). Detect here, then exec the real binary
 
-source "$HOME/.config/zsh/proxy.zsh"
+source "$HOME/.config/proxy/proxy.zsh"
 _proxy_auto_enable
 exec "$HOME/.nix-profile/bin/codex" "$@"
