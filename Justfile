@@ -11,11 +11,11 @@ update:
 
 # rebuild + activate the Linux home-manager generation
 switch-linux:
-    home-manager switch --flake .#seroperson
+    home-manager switch --impure --flake .#seroperson
 
 # rebuild + activate the macOS (Apple Silicon) home-manager generation
 switch-osx:
-    home-manager switch --flake .#seroperson@darwin
+    home-manager switch --impure --flake .#seroperson@darwin
 
 # update flake inputs, then rebuild the Linux generation
 update-linux: update switch-linux

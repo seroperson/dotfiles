@@ -81,6 +81,7 @@ include_source "prompt.zsh"
 include_source "worktree-cd.zsh"
 
 include_source "machine-based.zsh"
+[ -f "$XDG_CONFIG_HOME/private/private.zsh" ] && source "$XDG_CONFIG_HOME/private/private.zsh"
 include_source "alias.zsh" "alias.$OS.zsh"
 
 # {{{ Including soft-based configurations

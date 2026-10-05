@@ -7,6 +7,8 @@
 machine-based.*
 # machine-based scripts
 zsh/bin/
+# nested private repo, read by home.nix under --impure
+private/
 
 # vim file info stuff
 viminfo

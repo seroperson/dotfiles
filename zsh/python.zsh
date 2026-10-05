@@ -3,9 +3,10 @@
 # Home-wide Python virtual environment
 # Packages are installed automatically on shell start
 
+# _PYTHON_VENV_PACKAGES comes from private.zsh; without it there is nothing to install
+(( ${#_PYTHON_VENV_PACKAGES} )) || return 0
+
 _PYTHON_VENV_HOME="$XDG_DATA_HOME/python-venv"
-_PYTHON_VENV_PACKAGES=(
-)
 _PYTHON_VENV_SENTINEL="$_PYTHON_VENV_HOME/.installed"
 
 # Create venv if it doesn't exist

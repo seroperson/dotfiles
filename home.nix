@@ -51,7 +51,15 @@ in
     ./nix/backup.nix
     ./nix/maintenance.nix
     ./nix/guard.nix
-  ];
+  ]
+  # private/ is a gitignored nested repo the flake copy never has, so --impure reads it in place
+  ++ (
+    let module = "${dotfilesDirectory}/private/default.nix"; in
+    if builtins.pathExists module then [ module ] else [ ]
+  );
+
+  warnings = pkgs.lib.optional (dotfilesDirectory != "" && !(builtins ? currentSystem))
+    "pure evaluation skips private/ - pass --impure if it exists";
 
   home = {
     inherit homeDirectory username;
@@ -115,11 +123,6 @@ in
     pkgs.gnumake
     pkgs.tree-sitter
 
-    kubectl
-    kubevpn
-    fluxcd
-    sops
-    postgresql_16
     # yandex-cloud
 
     # Java / Scala

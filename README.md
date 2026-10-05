@@ -29,6 +29,7 @@ Configuration which I use for my daily development purposes.
 - Automatically inits `gpg` and `ssh-agent` sessions.
 - Optional local HTTP proxy auto-detect (`proxy` flake flag, see `proxy/proxy.zsh`).
 - Store sensitive settings under untracked `zsh/machine-based.zsh` file.
+- Optional untracked `private/` repo (nix module, zsh, git ignores), read only with `--impure`.
 - Comes with many development utils, like [eza][2], [rg][4], [jq][3], [yq][11], [ouch][12] (see `home.nix` for complete list).
 - [nix-community/comma][17] to run software without installation (like `, tree` to download and run `tree`).
 - Customized [AstroNvim][1] community distribution.
