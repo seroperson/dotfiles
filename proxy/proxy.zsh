@@ -108,15 +108,19 @@ proxy_off() {
   unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 }
 
-# Auto-enable the proxy when its port answers. Under WSL the host comes from
-# __wsl_host_fast (cache-only; the blocking powershell probe would freeze ZLE,
-# since zsh-defer can't interrupt a running task); elsewhere it's localhost.
-_proxy_auto_enable() {
-  local h
+# The one place the proxy host comes from (proxy-connect uses it too). Under WSL
+# it's __wsl_host_fast (cache-only; the blocking powershell probe would freeze
+# ZLE, since zsh-defer can't interrupt a running task); elsewhere it's localhost.
+__proxy_host() {
   if __proxy_is_wsl; then
-    h="$(__wsl_host_fast)"
+    __wsl_host_fast
   else
-    h="127.0.0.1"
+    echo "127.0.0.1"
   fi
+}
+
+# Auto-enable the proxy when its port answers
+_proxy_auto_enable() {
+  local h="$(__proxy_host)"
   [[ -n "$h" ]] && __proxy_reachable "$h" "$__PROXY_PORT" && proxy_on "$h" "$__PROXY_PORT"
 }

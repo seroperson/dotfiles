@@ -1,0 +1,5 @@
+#!/usr/bin/env zsh
+# ssh ProxyCommand (`proxy-connect %h %p`), so host and port stay in proxy.zsh alone
+
+source "$HOME/.config/proxy/proxy.zsh"
+exec socat - "PROXY:$(__proxy_host):$1:$2,proxyport=$__PROXY_PORT"

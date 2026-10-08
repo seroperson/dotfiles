@@ -85,7 +85,6 @@ in
     dua # Disk usage
     htop # Enhanced top
     just # Enhanced make
-    socat # For proxying SSH
     moor # Rust pager
     nix-search-cli # Use search.nixos.org directly from CLI
     grpcurl # curl for grpc
@@ -350,6 +349,10 @@ in
   # same missing-proxy problem as the claude wrapper above
   home.file.".local/share/bin/codex" = pkgs.lib.mkIf proxy {
     source = fileReference ./codex/codex;
+  };
+
+  home.file.".local/share/bin/proxy-connect" = pkgs.lib.mkIf proxy {
+    source = fileReference ./proxy/proxy-connect;
   };
 
   xdg.mime.enable = false;
