@@ -44,6 +44,21 @@ rationalize_path () {
     '
 }
 
+source_completion() {
+  local bin=${commands[$1]:A} cache=${XDG_CACHE_HOME:-$HOME/.cache}/zsh/$1-completion.zsh line
+  [[ -r $cache ]] && read -r line < $cache
+  # nix store files all have mtime 1, so -nt alone never sees an upgrade
+  if [[ $line != "# $bin" || $bin -nt $cache ]]; then
+    command mkdir -p ${cache:h}
+    if ! { print -r -- "# $bin" && command "$@" } >| $cache; then
+      command rm -f -- $cache
+      return 1
+    fi
+    zcompile -R $cache 2>/dev/null
+  fi
+  source $cache
+}
+
 # writes the active gh token into ~/.config/nix/extra.conf so flake
 # fetches use the authenticated GitHub rate limit (5000/hr vs 60/hr)
 # re-run after `gh auth switch` or when the token rotates
