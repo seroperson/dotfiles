@@ -20,7 +20,7 @@ _wt_cd_cache_path() {
 
 # writes "<mtime>\t<path>" lines, newest first
 _wt_cd_refresh() {
-  local cache=$1 tmp=$1.$$
+  local cache=$1 tmp
   local -a wts
   wts=(${(f)"$(command git worktree list --porcelain 2>/dev/null |
     command awk '/^worktree /{ print substr($0, 10) }')"})
@@ -33,7 +33,9 @@ _wt_cd_refresh() {
   command mkdir -p ${cache:h} || return 1
   # zsh-autocomplete kills its async completion workers on every keystroke, which
   # can orphan a refresh between the write and the mv - sweep what it left behind
-  command rm -f -- $cache.<->(N.mm+5)
+  command rm -f -- $cache.*(N.mm+5)
+  # overlapping refreshes from one shell share its $$, so only mktemp names are unique
+  tmp=$(command mktemp -- $cache.XXXXXX) || return 1
   # -I makes xargs split on lines, so worktree paths may contain spaces
   print -rl -- $wts | command xargs -P 8 -I{} sh -c '
     cd "$2" 2>/dev/null || exit 0
