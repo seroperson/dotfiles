@@ -22,9 +22,6 @@ zmodule ohmyzsh/ohmyzsh --root plugins/gitfast
 # automatically starts ssh-agent
 zmodule ohmyzsh/ohmyzsh --root plugins/ssh-agent
 
-# automatically activate python venv
-zmodule MichaelAquilina/zsh-autoswitch-virtualenv
-
 # history-based autosuggestions
 zmodule zsh-users/zsh-autosuggestions
 
