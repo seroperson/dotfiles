@@ -57,6 +57,8 @@ _cd_worktrees() {
   if ! zstat -A st +mtime -- $cache 2>/dev/null; then
     _wt_cd_refresh $cache || return 1
   elif (( EPOCHSECONDS - st[1] > _wt_cd_ttl )); then
+    # claims this refresh, so completions until it lands don't each start another
+    command touch -- $cache
     _wt_cd_refresh $cache &!
   fi
 
