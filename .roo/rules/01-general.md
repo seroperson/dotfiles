@@ -1,2 +1,0 @@
-- Don't try to replace `zimfw` with any other plugin management system.
-- Don't suggest to move configuration to nix files if it wasn't already there.
