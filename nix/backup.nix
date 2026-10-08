@@ -93,8 +93,6 @@ in
         "${home}/.local/share/nvim"
         "${home}/.local/share/pnpm"
         "${home}/.local/share/python-venv"
-        "${home}/.local/share/radare2"
-        "${home}/.local/share/suiup"
         "${home}/.local/share/uv"
         "${home}/venv"
         "${home}/Downloads/**/*.mp3"

@@ -40,7 +40,6 @@ in
 {
   nixpkgs.config.allowUnfreePredicate = pkg:
     builtins.elem (pkgs.lib.getName pkg) [
-      "yandex-cloud"
       "claude-code"
       "claude"
     ];
@@ -71,7 +70,6 @@ in
     git
     zsh
     ripgrep # Searching file content
-    nix-index
     jq # Json manipulation
     yq # Yaml manipulation
     fd # Enhanced find
@@ -79,15 +77,12 @@ in
     bat # Enhanced cat
     eza # Enhanced ls
     ouch # Universal archiver
-    comma # Runs programs without installing them
     delta # Enhanced git-diff
     jujutsu # Git-compatible DVCS that is both simple and powerful
     dua # Disk usage
-    htop # Enhanced top
     just # Enhanced make
     moor # Rust pager
     nix-search-cli # Use search.nixos.org directly from CLI
-    grpcurl # curl for grpc
     pkgs.claude-code
     llmAgents.opencode # AI coding agent for the terminal
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
@@ -99,12 +94,8 @@ in
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
     gnupg # GPG (pinentry installed per-platform below)
-    gitlab-runner # GitLab CI runner (registered locally, runs via launchd)
-    gdu # Disk Usage
-    radare2
     llmAgents.rtk # Improved CLI tools for LLMs (nixpkgs lags behind `rtk hook codex`)
-    tree # busybox's applet cannot parse the -I that `rtk tree` injects
-    steamguard-cli # bayouledger tools
+    tree # `rtk tree` wraps it
 
     # using unwrapped nvim allows you to easily use it outside of NixOS
     neovim-unwrapped
@@ -117,8 +108,6 @@ in
     pkgs.gnutar
     pkgs.gnumake
     pkgs.tree-sitter
-
-    # yandex-cloud
 
     # Java / Scala
     pkgs.jdk
@@ -145,12 +134,8 @@ in
     pkgs.deadnix
     pkgs.statix
   ]) ++ onLinux (with pkgs.unstable; [
-    # busybox has no darwin platform support; wsl-open is WSL-only
-    busybox
+    # wsl-open is WSL-only
     wsl-open
-    awscli2
-    # Linux-only: helm 4.2.0's darwin build is broken and uncached
-    kubernetes-helm
     pinentry-all
     # CDP browser for pi-chrome-devtools; driven headless (no WSLg here)
     chromium
@@ -161,6 +146,7 @@ in
     noto-fonts-color-emoji
   ]) ++ onDarwin (with pkgs.unstable; [
     pinentry_mac
+    gitlab-runner # `gitlab-runner register`; the launchd agent below runs it
   ]);
 
   # wire the profile fonts above into fontconfig so chromium (and fc-list) sees them

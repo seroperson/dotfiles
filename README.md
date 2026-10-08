@@ -31,7 +31,6 @@ Configuration which I use for my daily development purposes.
 - Store sensitive settings under untracked `zsh/machine-based.zsh` file.
 - Optional untracked `private/` repo (nix module, zsh, git ignores), read only with `--impure`.
 - Comes with many development utils, like [eza][2], [rg][4], [jq][3], [yq][11], [ouch][12] (see `home.nix` for complete list).
-- [nix-community/comma][17] to run software without installation (like `, tree` to download and run `tree`).
 - Customized [AstroNvim][1] community distribution.
 
 Some overview is also available in my article [⚙️ Managing dotfiles with Nix][20].
@@ -210,7 +209,6 @@ Here are some of them:
 [14]: https://github.com/ryanoasis/nerd-fonts
 [15]: https://github.com/catppuccin
 [16]: https://github.com/zimfw/minimal
-[17]: https://github.com/nix-community/comma
 [18]: https://github.com/rupa/z
 [19]: https://github.com/zimfw/zimfw
 [20]: https://seroperson.me/2024/01/16/managing-dotfiles-with-nix/
