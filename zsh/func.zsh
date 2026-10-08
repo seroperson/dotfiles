@@ -44,11 +44,6 @@ rationalize_path () {
     '
 }
 
-# quick search by filename substring
-ffind() {
-  find . -iname "*$1*"
-}
-
 # writes the active gh token into ~/.config/nix/extra.conf so flake
 # fetches use the authenticated GitHub rate limit (5000/hr vs 60/hr)
 # re-run after `gh auth switch` or when the token rotates
@@ -77,17 +72,6 @@ free_port() {
     return 1
   fi
   lsof -i TCP:$1 | awk '/LISTEN/{print $2}' | xargs kill -9
-}
-
-# reloads sber GigaChat token using SBER_API_KEY variable
-reload_gigachat_api_token() {
-  export OPENAI_API_KEY=`curl -L -X POST --silent 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth' -H 'Content-Type: application/x-www-form-urlencoded' -H 'Accept: application/json' -H 'RqUID: b1ddb72c-039f-4fae-ae32-ed3867b76b9d' -H "Authorization: Basic $SBER_API_KEY" --data-urlencode 'scope=GIGACHAT_API_PERS' | jq -r .access_token`
-}
-
-# https://www.joshyin.cc/blog/speeding-up-zsh
-function timezsh() {
-  shell=${1-$SHELL}
-  for i in $(seq 1 10); do , time $shell -i -c exit; done
 }
 
 # switches local git authorship and gpg signing for the current repo

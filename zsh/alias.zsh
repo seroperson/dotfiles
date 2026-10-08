@@ -3,18 +3,12 @@
 alias -g G='|grep'
 alias -g L='|less'
 
-alias reload_zshrc=". $HOME/.zshenv && echo 'Reloaded'"
-
 alias less="moor"
 
 # {{{ 'ls' aliases
 
 # sorts by time change
 alias l='ls'
-# sorts by size
-alias lk='ls -S'
-# sorts by extension
-alias lx='ls -X'
 
 if is_command_present eza; then
     # eza.rocks
@@ -152,11 +146,6 @@ if is_command_present kubectl; then
         command kubectl "$@"
     }
     alias k='kubectl'
-fi
-
-if is_command_present kubectx; then
-    alias kctx='kubectx'
-    alias kens='kubens'
 fi
 
 # }}}
@@ -302,32 +291,12 @@ ocz() {
     opencode --auto --model zai-coding-plan/glm-5.3-flash "$@"
 }
 
-if is_command_present mutt; then
-    alias mutt="mutt -F $HOME/.config/mutt/muttrc"
-fi
-
-if is_command_present sudo; then
-    alias svim="sudo $EDITOR"
-    alias srm='sudo rm'
-    alias srmd='sudo rm -rf'
-    alias smv='sudo mv'
-    alias smkd='sudo mkdir'
-fi
-
 if is_command_present bat; then
     alias cat="bat --decorations never"
 fi
 
-if is_command_present xdg-open; then
-    alias open="xdg-open"
-fi
-
 # {{{ common typos
 
-alias ks='ls'
-alias sl='ls'
 alias :q='exit'
-alias exti='exit'
-alias quit='exit'
 
 # }}}
