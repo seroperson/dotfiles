@@ -134,7 +134,4 @@ export GPG_TTY=$TTY
 # background so it never blocks ZLE (see proxy.zsh).
 (( $+functions[_proxy_auto_enable] )) && zsh-defer _proxy_auto_enable
 
-# rbenv init
-zsh-defer -c 'eval "$(rbenv init - --no-rehash zsh)"'
-
 # }}}

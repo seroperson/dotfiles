@@ -28,7 +28,6 @@
       "Bash(gh issue:*)",
       "Bash(gh pr:*)",
       "Bash(git:*)",
-      "Bash(go:*)",
       "Bash(grep:*)",
       "Bash(head:*)",
       "Bash(ls:*)",

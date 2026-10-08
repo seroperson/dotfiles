@@ -107,7 +107,7 @@ return {
     "stevanmilic/neotest-scala",
     opts = function(_, opts)
       opts.args = { "-v" }
-      opts.runner = "bloop"
+      opts.runner = "sbt"
     end,
   },
 
