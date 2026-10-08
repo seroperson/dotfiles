@@ -47,9 +47,8 @@ unsetopt HIST_BEEP # Don't beep when accessing nonexistent history.
 
 # }}}
 
-# don't freeze by c-s
-stty ixany
-stty ixoff -ixon
-
-# remap interrupting to ^e
-stty intr \^E
+# no tty under `zsh -i -c` from scripts and IDEs, where stty only prints errors
+if [[ -t 0 ]]; then
+  # don't freeze by c-s, remap interrupting to ^e
+  stty ixany ixoff -ixon intr \^E
+fi
