@@ -7,7 +7,6 @@ alias less="moor"
 
 # {{{ 'ls' aliases
 
-# sorts by time change
 alias l='ls'
 
 if is_command_present eza; then

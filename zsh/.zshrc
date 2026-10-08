@@ -112,12 +112,6 @@ export SAVEHIST=$HISTSIZE
 
 HISTORY_IGNORE='(ls|cd|cdu|pwd|history|clear|cls|exit)'
 
-zshaddhistory() {
-  emulate -L zsh
-  setopt extendedglob
-  [[ $1 != ${~HISTORY_IGNORE} ]]
-}
-
 # }}}
 
 # {{{ Other

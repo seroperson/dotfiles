@@ -40,8 +40,7 @@ export LESSCHARSET="utf-8"
 typeset -U path
 
 typeset -TU SBT_OPTS sbt_opts " "
-sbt_opts=("-Xmx4096M"\
-    "-XX:MaxPermSize=4G")
+sbt_opts=("-Xmx4096M")
 
 typeset -TU _JAVA_OPTIONS java_opts " "
 java_opts=("-XX:+DisableExplicitGC" \
