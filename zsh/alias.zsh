@@ -39,7 +39,7 @@ alias cdu='cd-gitroot'
 
 alias mkdir='mkdir -pv'
 alias grep='grep -Eai --color=auto'
-alias dmesg='dmesg -L'
+[[ $OS == lin ]] && alias dmesg='dmesg -L'
 alias ping='ping -c 4 -v'
 alias df='df -h'
 alias du='du -ch'
