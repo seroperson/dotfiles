@@ -87,7 +87,7 @@ include_source "alias.zsh" "alias.$OS.zsh"
 # {{{ Including soft-based configurations
 
 # herdr is a multiplexer itself, so its panes get a plain shell
-is_multiplexer_enabled && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
+is_command_present herdr && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
 is_command_present jj && zsh-defer -p source "$ZDOTDIR/soft/jj.zsh"
 is_command_present alw && zsh-defer -p source "$ZDOTDIR/soft/alw.zsh"
 is_command_present gitt && zsh-defer -p source "$ZDOTDIR/soft/gitt.zsh"

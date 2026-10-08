@@ -25,7 +25,7 @@ Configuration which I use for my daily development purposes.
 - Powered by [zimfw/zimfw][19] plugin manager (see `zsh/.zimrc` for all used plugins) lightweight `zsh` shell.
 - [zimfw/minimal][16] theme.
 - [rupa/z][18] to jump around most used directories (mapped to `j` command).
-- Automatically starts `herdr` (or `tmux`, selected by the `multiplexer` flake flag).
+- Automatically starts `herdr`.
 - Automatically inits `gpg` and `ssh-agent` sessions.
 - Optional local HTTP proxy auto-detect (`proxy` flake flag, see `proxy/proxy.zsh`).
 - Store sensitive settings under untracked `zsh/machine-based.zsh` file.

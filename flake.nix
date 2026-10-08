@@ -56,14 +56,14 @@
       linuxSystem = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${linuxSystem};
 
-      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory, multiplexer ? "herdr", proxy ? false }:
+      myHomeManagerConfiguration = { system, useSymlinks, homeDirectory, username, dotfilesDirectory, proxy ? false }:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in
         home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
           extraSpecialArgs = {
-            inherit useSymlinks homeDirectory username dotfilesDirectory multiplexer proxy;
+            inherit useSymlinks homeDirectory username dotfilesDirectory proxy;
             llmAgents = llm-agents.packages.${system};
             herdrUpstream = herdr.packages.${system}.herdr;
             agfSrc = agf;
@@ -86,7 +86,6 @@
                   mill = super.mill.override {
                     jre = myJdk;
                   };
-                  tmux = nixpkgs-unstable.legacyPackages.${system}.tmux;
                   unstable = import nixpkgs-unstable {
                     inherit (self.stdenv.hostPlatform) system;
                     inherit (self) config;

@@ -60,7 +60,6 @@ if is_command_present nvim; then
 fi
 
 alias rmd='rm -rf'
-alias ta='tmux attach'
 alias g='git'
 
 # }}}

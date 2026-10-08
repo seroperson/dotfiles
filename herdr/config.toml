@@ -63,8 +63,8 @@ rows = [
   # by adding it to a row above
 ]
 
-# Mirrors nix/tmux.nix. Only the deltas: focus h/j/k/l, new tab c, tab 1..9 and
-# copy mode [ already match tmux out of the box.
+# Only the deltas: focus h/j/k/l, new tab c, tab 1..9 and copy mode [ are
+# already herdr's defaults.
 [keys]
 prefix = "ctrl+t"
 detach = "prefix+d"
@@ -73,8 +73,7 @@ close_pane = "prefix+ctrl+k"
 split_vertical = "prefix+ctrl+v"
 split_horizontal = "prefix+ctrl+h"
 rename_tab = "prefix+shift+r"
-# tmux's n/p cycle windows; a herdr workspace is the closest analogue, so n/p
-# move there and tab cycling shifts to prefix+ctrl+n/p to avoid the collision
+# n/p move between workspaces, so tab cycling shifts to prefix+ctrl+n/p
 next_workspace = "prefix+n"
 previous_workspace = "prefix+p"
 next_tab = "prefix+ctrl+n"

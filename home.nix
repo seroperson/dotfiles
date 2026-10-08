@@ -4,7 +4,6 @@
 , homeDirectory
 , username
 , dotfilesDirectory
-, multiplexer
 , proxy
 , onLinux
 , onDarwin
@@ -47,7 +46,6 @@ in
     ];
 
   imports = [
-    ./nix/tmux.nix
     ./nix/backup.nix
     ./nix/maintenance.nix
     ./nix/guard.nix
@@ -72,8 +70,6 @@ in
     # Shell and tools
     git
     zsh
-    tmux
-    tmuxinator
     ripgrep # Searching file content
     nix-index
     jq # Json manipulation
@@ -198,10 +194,7 @@ in
   # wire the profile fonts above into fontconfig so chromium (and fc-list) sees them
   fonts.fontconfig.enable = pkgs.stdenv.isLinux;
 
-  # selects which multiplexer zsh autostarts (zsh/soft/multiplexer.zsh)
-  home.sessionVariables = {
-    TERMINAL_MULTIPLEXER = multiplexer;
-  } // pkgs.lib.optionalAttrs proxy {
+  home.sessionVariables = pkgs.lib.optionalAttrs proxy {
     # bun (pi) honors HTTP_PROXY, so loopback MCP servers need an explicit bypass
     NO_PROXY = "127.0.0.1,localhost,.svc.cluster.local";
     no_proxy = "127.0.0.1,localhost,.svc.cluster.local";
@@ -324,8 +317,7 @@ in
     recursive = true;
   };
   # pi-starship's footer config: the bundled catppuccin-powerline preset, seeded
-  # here rather than picked through /starship so the choice is versioned. Its
-  # mocha palette matches the tmux theme in nix/tmux.nix
+  # here rather than picked through /starship so the choice is versioned
   home.file.".pi/agent/pi-starship.toml" = {
     source = fileReference ./pi/pi-starship.toml;
   };
@@ -447,10 +439,6 @@ in
       source = fileReference ./astronvim;
       recursive = true;
     };
-    "tmuxinator" = {
-      source = fileReference ./tmuxinator;
-      recursive = true;
-    };
     "gh/config.yml" = {
       source = fileReference ./gh/config.yml;
     };
@@ -460,7 +448,7 @@ in
     };
     # generated rather than symlinked so the plugin's store path can be
     # interpolated; opencode ignores an npm spec here however it is installed,
-    # so the path is the only thing that works. Theme matches nix/tmux.nix and
+    # so the path is the only thing that works. Theme matches
     # pi/pi-starship.toml
     "opencode/tui.json".text = builtins.toJSON {
       "$schema" = "https://opencode.ai/tui.json";
