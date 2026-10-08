@@ -124,8 +124,8 @@ rationalize_path path
 # prompt on the right terminal.
 export GPG_TTY=$TTY
 
-# Proxy auto-enable - cache-only body; slow WSL host detection runs in the
-# background so it never blocks ZLE (see proxy.zsh).
+# Proxy auto-enable - host detection and the reachability probe both run in the
+# background so they never block ZLE (see proxy.zsh).
 (( $+functions[_proxy_auto_enable] )) && zsh-defer -mp _proxy_auto_enable
 
 # }}}

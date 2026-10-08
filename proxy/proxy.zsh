@@ -121,6 +121,19 @@ __proxy_host() {
 
 # Auto-enable the proxy when its port answers
 _proxy_auto_enable() {
-  local h="$(__proxy_host)"
-  [[ -n "$h" ]] && __proxy_reachable "$h" "$__PROXY_PORT" && proxy_on "$h" "$__PROXY_PORT"
+  local fd
+  # a dead host makes the probe wait out its 1s timeout, which would freeze ZLE
+  exec {fd}< <(
+    h="$(__proxy_host)"
+    [[ -n "$h" ]] && __proxy_reachable "$h" "$__PROXY_PORT" && print -r -- "$h"
+  )
+  zle -F "$fd" __proxy_auto_enable_done
+}
+
+__proxy_auto_enable_done() {
+  local fd=$1 h
+  zle -F "$fd"
+  read -r -u "$fd" h
+  exec {fd}<&-
+  [[ -n "$h" ]] && proxy_on "$h" "$__PROXY_PORT"
 }
