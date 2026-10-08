@@ -25,7 +25,7 @@ _pyvenv_install() {
 
 # Run pip only when the tracked package list has changed since last install
 if [[ ! -f "$_PYTHON_VENV_SENTINEL" ]] || [[ "$(<$_PYTHON_VENV_SENTINEL)" != "${(F)_PYTHON_VENV_PACKAGES}" ]]; then
-  zsh-defer -c '_pyvenv_install &!'
+  zsh-defer -mp -c '_pyvenv_install &!'
 fi
 
 # upgrades every tracked package to its latest version

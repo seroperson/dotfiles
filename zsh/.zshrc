@@ -61,14 +61,14 @@ source ${ZIM_HOME}/init.zsh
 # functions resolve when its source eventually runs
 fpath=("${ZIM_HOME}/modules/zaw/functions" $fpath)
 autoload -Uz filter-select fill-vars-or-accept
-zsh-defer source "${ZIM_HOME}/modules/zaw/zaw.zsh"
+zsh-defer -mp source "${ZIM_HOME}/modules/zaw/zaw.zsh"
 # Bindings into zaw's filterselect keymap have to happen after the source above
-zsh-defer bindkey -M filterselect '^r' down-line-or-history
-zsh-defer bindkey -M filterselect '^j' down-line-or-history
-zsh-defer bindkey -M filterselect '^k' up-line-or-history
+zsh-defer -mp bindkey -M filterselect '^r' down-line-or-history
+zsh-defer -mp bindkey -M filterselect '^j' down-line-or-history
+zsh-defer -mp bindkey -M filterselect '^k' up-line-or-history
 # ^a accepts the highlighted entry into the buffer without running it
-zsh-defer bindkey -M filterselect '^a' accept-search
-zsh-defer bindkey -M filterselect '^t' accept-search
+zsh-defer -mp bindkey -M filterselect '^a' accept-search
+zsh-defer -mp bindkey -M filterselect '^t' accept-search
 
 # }}}
 
@@ -88,14 +88,14 @@ include_source "alias.zsh" "alias.$OS.zsh"
 
 # herdr is a multiplexer itself, so its panes get a plain shell
 is_command_present herdr && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
-is_command_present jj && zsh-defer -p source_completion jj util completion zsh
-is_command_present alw && zsh-defer -p source_completion alw completion zsh
-is_command_present gitt && zsh-defer -p source_completion gitt completion zsh
-is_command_present just && zsh-defer -p source_completion just --completions zsh
-is_command_present kubectl && zsh-defer -p source_completion kubectl completion zsh
-is_command_present gh && zsh-defer -p source_completion gh completion -s zsh
-is_command_present openspec && zsh-defer -p source_completion openspec completion generate zsh
-is_command_present herdr && zsh-defer -p source_completion herdr completion zsh
+is_command_present jj && zsh-defer -mp source_completion jj util completion zsh
+is_command_present alw && zsh-defer -mp source_completion alw completion zsh
+is_command_present gitt && zsh-defer -mp source_completion gitt completion zsh
+is_command_present just && zsh-defer -mp source_completion just --completions zsh
+is_command_present kubectl && zsh-defer -mp source_completion kubectl completion zsh
+is_command_present gh && zsh-defer -mp source_completion gh completion -s zsh
+is_command_present openspec && zsh-defer -mp source_completion openspec completion generate zsh
+is_command_present herdr && zsh-defer -mp source_completion herdr completion zsh
 
 # Load autosuggestions config
 source "$ZDOTDIR/soft/autosuggestions.zsh"
@@ -126,6 +126,6 @@ export GPG_TTY=$TTY
 
 # Proxy auto-enable - cache-only body; slow WSL host detection runs in the
 # background so it never blocks ZLE (see proxy.zsh).
-(( $+functions[_proxy_auto_enable] )) && zsh-defer _proxy_auto_enable
+(( $+functions[_proxy_auto_enable] )) && zsh-defer -mp _proxy_auto_enable
 
 # }}}
