@@ -124,6 +124,8 @@ export GPG_TTY=$TTY
 
 # Proxy auto-enable - host detection and the reachability probe both run in the
 # background so they never block ZLE (see proxy.zsh).
-(( $+functions[_proxy_auto_enable] )) && zsh-defer -mp _proxy_auto_enable
+if (( $+functions[_proxy_auto_enable] )); then
+  zsh-defer -mp _proxy_auto_enable
+fi
 
 # }}}
