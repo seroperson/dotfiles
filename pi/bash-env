@@ -1,0 +1,3 @@
+# BASH_ENV from the pi wrapper: every bash pi spawns yields the CPU to terminals (see .zshenv)
+unset BASH_ENV
+renice -n 10 -p $$ >/dev/null 2>&1

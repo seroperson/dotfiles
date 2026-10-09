@@ -73,6 +73,10 @@ export JDK_JAVA_OPTIONS="--add-opens=java.base/java.util=ALL-UNNAMED --add-opens
 # 'ls' coloring
 export LS_COLORS="di=34;40:ln=35;40:so=32;40:pi=33;40:"
 
+# Claude Code tool commands yield the CPU to terminals; WSL keeps both in one
+# cgroup, so nice is what ranks them (pi/bash-env does the same for pi)
+[ -n "$CLAUDECODE" ] && renice -n 10 -p $$ >/dev/null 2>&1
+
 # }}}
 
 # {{{ machine-based
