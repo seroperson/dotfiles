@@ -38,18 +38,13 @@ export LESSCHARSET="utf-8"
 # preserve just only unique path entries
 typeset -U path
 
-typeset -TU SBT_OPTS sbt_opts " "
-sbt_opts=("-Xmx4096M")
+typeset -xTU SBT_OPTS sbt_opts " "
+# an -Xmx here makes sbt skip its own memory defaults, -Xss4M among them
+sbt_opts=("-Xmx4096M" "-Xss4M")
 
-typeset -TU _JAVA_OPTIONS java_opts " "
+typeset -xTU _JAVA_OPTIONS java_opts " "
 java_opts=("-XX:+DisableExplicitGC" \
     "-XX:+HeapDumpOnOutOfMemoryError" \
-    # don't keep my intellij file history
-    "-DlocalHistory.daysToKeep=0" \
-    "-Dawt.useSystemAAFontSettings=lcd" \
-    "-Dsun.java2d.xrender=true" \
-    "-Dsun.io.useCanonCaches=false" \
-    "-Djava.net.preferIPv4Stack=true" \
     "-ea")
 
 # }}}
