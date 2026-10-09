@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "rtk hook claude"
+            "command": "/home/seroperson/.claude/hooks/rtk-rewrite.sh"
           },
           {
             "type": "command",

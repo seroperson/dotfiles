@@ -46,6 +46,9 @@ a smaller function.
   transparently before they run: Claude Code, zcode and codex do it with a
   PreToolUse hook, pi with the pi/extensions/rtk-rewrite.ts extension. All ask rtk itself
   (`rtk hook check`), so the rewrite rules live in rtk alone.
+- Claude Code only: inside a `.claude/worktrees/` checkout git is NOT rewritten
+  (claude/hooks/rtk-rewrite.sh) - worktree isolation refuses `rtk git`, and
+  `rtk proxy git` too, so run git plainly there
 - To see raw unfiltered output for debugging: `rtk proxy <cmd>`.
 - `rtk gain` shows measured savings, `rtk discover` finds commands it is not
   rewriting yet; the full command reference sits in `~/.claude/RTK.md`, which is
