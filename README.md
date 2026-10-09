@@ -30,7 +30,7 @@ Configuration which I use for my daily development purposes.
 - Optional local HTTP proxy auto-detect (`proxy` flake flag, see `proxy/proxy.zsh`).
 - Store sensitive settings under untracked `zsh/machine-based.zsh` file.
 - Optional untracked `private/` repo (nix module, zsh, git ignores), read only with `--impure`.
-- Comes with many development utils, like [eza][2], [rg][4], [jq][3], [yq][11], [ouch][12] (see `home.nix` for complete list).
+- Comes with many development utils, like [eza][2], [rg][4], [jq][3] (see `home.nix` for complete list).
 - Customized [AstroNvim][1] community distribution.
 
 Some overview is also available in my article [⚙️ Managing dotfiles with Nix][20].
@@ -203,8 +203,6 @@ Here are some of them:
 [8]: https://github.com/nix-community/home-manager/tree/master/modules
 [9]: https://nix-community.github.io/home-manager/options.xhtml
 [10]: https://docs.replit.com/tutorials/replit/nix-packaging
-[11]: https://github.com/mikefarah/yq
-[12]: https://github.com/ouch-org/ouch
 [13]: https://github.com/marlonrichert/zsh-autocomplete
 [14]: https://github.com/ryanoasis/nerd-fonts
 [15]: https://github.com/catppuccin

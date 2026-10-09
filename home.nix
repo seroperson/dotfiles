@@ -71,15 +71,12 @@ in
     zsh
     ripgrep # Searching file content
     jq # Json manipulation
-    yq # Yaml manipulation
     fd # Enhanced find
     fzf # Fuzzy finder (herdr command palette plugin)
     bat # Enhanced cat
     eza # Enhanced ls
-    ouch # Universal archiver
     delta # Enhanced git-diff
     jujutsu # Git-compatible DVCS that is both simple and powerful
-    dua # Disk usage
     just # Enhanced make
     moor # Rust pager
     nix-search-cli # Use search.nixos.org directly from CLI
@@ -130,7 +127,6 @@ in
 
     # nix
     pkgs.nixd
-    pkgs.alejandra
     pkgs.deadnix
     pkgs.statix
   ]) ++ onLinux (with pkgs.unstable; [
