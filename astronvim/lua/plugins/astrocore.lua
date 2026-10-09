@@ -49,30 +49,6 @@ return {
         title = false,
         messagesopt = "wait:0,history:1",
       },
-      g = {
-        -- configure global vim variables (vim.g)
-        -- NOTE: `mapleader` and `maplocalleader` must be set in the AstroNvim opts or before `lazy.setup`
-        -- This can be found in the `lua/lazy_setup.lua` file
-        -- enable or disable auto formatting at start (lsp.formatting.format_on_save must be enabled)
-        --
-        -- todo: probably everything here is outdated
-        autoformat_enabled = true,
-        -- enable completion at start
-        cmp_enabled = true,
-        -- enable autopairs at start
-        autopairs_enabled = true,
-        -- set the visibility of diagnostics in the UI (0=off, 1=only show in status line, 2=virtual text off, 3=all on)
-        diagnostics_mode = 3,
-        -- disable icons in the UI (disable if no nerd font is available, requires :PackerSync after changing)
-        icons_enabled = true,
-        -- disable notifications when toggling UI elements
-        ui_notifications_enabled = true,
-        -- enable experimental resession.nvim session management
-        resession_enabled = false,
-        -- When a file is opened, Nvim searches all parent directories of that file for ".editorconfig" files,
-        -- parses them, and applies any properties that match the opened file
-        editorconfig = true,
-      },
     },
     autocmds = {
       markdown_spell = {
