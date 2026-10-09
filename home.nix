@@ -102,7 +102,7 @@ in
     pkgs.gcc
     pkgs.gnutar
     pkgs.gnumake
-    pkgs.tree-sitter
+    tree-sitter # nvim-treesitter's main branch needs >= 0.26.1, the stable channel has 0.25
 
     # Java / Scala
     pkgs.jdk
