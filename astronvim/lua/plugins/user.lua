@@ -45,6 +45,7 @@ return {
 
   {
     "johmsalas/text-case.nvim",
+    event = "User AstroFile",
     opts = {},
   },
 
@@ -112,18 +113,10 @@ return {
 
   {
     "stevanmilic/neotest-scala",
+    lazy = true,
     opts = function(_, opts)
       opts.args = { "-v" }
       opts.runner = "sbt"
-    end,
-  },
-
-  {
-    "nvim-neotest/neotest",
-    dependencies = { "stevanmilic/neotest-scala", config = function() end },
-    opts = function(_, opts)
-      if not opts.adapters then opts.adapters = {} end
-      table.insert(opts.adapters, require "neotest-scala"(require("astrocore").plugin_opts "neotest-scala"))
     end,
   },
 
