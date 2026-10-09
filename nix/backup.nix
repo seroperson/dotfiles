@@ -4,12 +4,13 @@ let
 
   # the latest snapshot copied into a fresh repo keeps the archive encrypted
   # with the same password, and wslconfig goes first so tar.exe -q finds it fast
+  # staged on D: since a copy under ~/.cache grows the vhdx, which never shrinks
   archiveScript = pkgs.writeShellApplication {
     name = "wsl-backup-archive";
     runtimeInputs = [ pkgs.unstable.restic pkgs.gnutar pkgs.coreutils ];
     text = ''
       dir=/mnt/d/wsl-backups
-      work=${home}/.cache/wsl-backup-archive
+      work=$dir/archive-work
       pw=${home}/.config/restic/password
       rm -rf "$work"
       mkdir -p "$work"
@@ -77,7 +78,8 @@ in
         /usr/bin/pacman -Qqen > ${home}/.local/state/wsl-restore/pacman-native.txt
         /usr/bin/pacman -Qqem > ${home}/.local/state/wsl-restore/pacman-foreign.txt || true
         install -m644 ${../windows/restore-wsl.cmd} /mnt/d/wsl-backups/restore-wsl.cmd
-        install -m644 /mnt/c/Users/seroperson/.wslconfig /mnt/d/wsl-backups/wslconfig || true
+        profile=$(/mnt/c/Windows/System32/cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r') || true
+        install -m644 "$(/usr/bin/wslpath "$profile")/.wslconfig" /mnt/d/wsl-backups/wslconfig || true
       '';
 
       exclude = [
