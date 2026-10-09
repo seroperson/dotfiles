@@ -505,7 +505,8 @@ in
       Service = {
         # not Type=forking: the npx wrapper stays in the foreground supervising
         # its child, so there is no fork-and-exit for systemd to wait on
-        Environment = [ "PATH=${config.home.profileDirectory}/bin" ];
+        # npx spawns `sh`, which the profile stopped providing with busybox
+        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.bash}/bin" ];
         ExecStart = "${config.home.profileDirectory}/bin/npx -y vibe-annotations-server start";
         ExecStop = "${config.home.profileDirectory}/bin/npx -y vibe-annotations-server stop";
         Restart = "on-failure";
