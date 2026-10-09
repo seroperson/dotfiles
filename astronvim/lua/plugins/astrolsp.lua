@@ -55,7 +55,8 @@ return {
       metals = {
         settings = {
           superMethodLensesEnabled = false,
-          serverVersion = "1.6.6",
+          -- the nix metals on PATH; otherwise nvim-metals wants coursier to fetch its own
+          useGlobalExecutable = true,
           ["javaFormat.eclipseConfigPath"] = "/home/seroperson/eclipse-java-google-style.xml",
           ["javaFormat.eclipseProfile"] = "GoogleStyle",
         },
