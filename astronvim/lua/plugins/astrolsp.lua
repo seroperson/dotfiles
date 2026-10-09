@@ -47,7 +47,8 @@ return {
         settings = {
           nixd = {
             nixpkgs = {
-              expr = "import <nixpkgs> { }",
+              -- NIX_PATH is empty on these flake-only machines, so <nixpkgs> never resolves
+              expr = ('import (builtins.getFlake "%s").inputs.nixpkgs { }'):format(vim.fn.expand "~/.dotfiles"),
             },
           },
         },
