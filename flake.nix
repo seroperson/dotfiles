@@ -168,7 +168,7 @@
           homeDirectory = "/home/seroperson/";
           username = "seroperson";
           dotfilesDirectory = "/home/seroperson/.dotfiles";
-          proxy = true;
+          proxy = false;
         };
         "seroperson@darwin" = myHomeManagerConfiguration {
           system = "aarch64-darwin";
