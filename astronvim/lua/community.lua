@@ -12,7 +12,10 @@ return {
   { import = "astrocommunity.pack.typescript-all-in-one" },
   { import = "astrocommunity.pack.svelte" },
   { import = "astrocommunity.pack.tailwindcss" },
-  { import = "astrocommunity.pack.python" },
+  -- not the pack root: lazy's import also loads every sub-pack folder, which would add pyrefly, ty, black and isort
+  { import = "astrocommunity.pack.python.base" },
+  { import = "astrocommunity.pack.python.basedpyright" },
+  { import = "astrocommunity.pack.python.ruff" },
   { import = "astrocommunity.completion.cmp-emoji" },
   { import = "astrocommunity.test.neotest" },
   { import = "astrocommunity.editing-support.auto-save-nvim" },
