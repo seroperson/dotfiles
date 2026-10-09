@@ -1,7 +1,6 @@
 {
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5",
-    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "1000",
     "BASH_MAX_OUTPUT_LENGTH": "15000",
@@ -92,6 +91,16 @@
           {
             "type": "command",
             "command": "bun /home/seroperson/.claude/hooks/comment-guard.ts",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /home/seroperson/.claude/hooks/subagent-model-guard.py",
             "timeout": 10
           }
         ]

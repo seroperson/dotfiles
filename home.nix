@@ -189,6 +189,9 @@ in
     source = fileReference ./claude/hooks;
     recursive = true;
   };
+  home.file.".claude/agents" = {
+    source = fileReference ./claude/agents;
+  };
   home.file.".claude/statusline.py" = {
     source = fileReference ./claude/statusline.py;
   };

@@ -76,6 +76,16 @@ a smaller function.
 - The `claudexs` wrapper lifts this for a session that needs the image; it says
   so in the system prompt, so ignore the rule above only when told there.
 
+# Subagents (Claude Code only)
+
+- Pick a subagent by phase, never by model: each one in `claude/agents/` pins
+  its own model - planner, debugger and reviewer on opus, implementer and
+  researcher on sonnet, Explore, quick, test-runner, log-reader and mechanic on
+  haiku. general-purpose runs on sonnet
+- The `model` parameter of an Agent call and the `model` option of a workflow
+  `agent()` are stripped by claude/hooks/subagent-model-guard.py, so choose the
+  model through `subagent_type` / `agentType` instead
+
 # Coding behavior (Karpathy guidelines)
 
 These bias toward caution over speed. For trivial tasks, use judgment.
