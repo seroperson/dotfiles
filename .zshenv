@@ -54,7 +54,8 @@ java_opts=("-XX:+DisableExplicitGC" \
 export EDITOR="nvim"
 export VISUAL=$EDITOR
 export PAGER="moor"
-export BROWSER="chromium"
+# no display under WSL, so URLs go to the Windows default browser
+[ -n "$WSL_DISTRO_NAME" ] && export BROWSER="wsl-open"
 export EMAIL="seroperson@gmail.com"
 
 # }}}
