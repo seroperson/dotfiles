@@ -1,0 +1,17 @@
+[wsl2]
+memory=28GB
+processors=10
+swap=16GB
+# a fixed path instead of a per-boot %TEMP% folder, whose swap.vhdx is left behind on C: after every crash
+swapFile=D:\\WSL\\swap.vhdx
+crashDumpFolder=D:\\WSL\\crashes
+# networkingMode=mirrored
+# networkingMode=bridged
+# vmSwitch=Bridge
+# ipv6=true
+guiApplications=false
+firewall=true
+dnsProxy=false
+networkingMode=NAT
+[experimental]
+bestEffortDnsParsing=true
