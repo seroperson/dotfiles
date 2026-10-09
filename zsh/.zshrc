@@ -89,8 +89,6 @@ include_source "alias.zsh" "alias.$OS.zsh"
 # herdr is a multiplexer itself, so its panes get a plain shell
 is_command_present herdr && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
 is_command_present jj && zsh-defer -mp source_completion jj util completion zsh
-is_command_present alw && zsh-defer -mp source_completion alw completion zsh
-is_command_present gitt && zsh-defer -mp source_completion gitt completion zsh
 is_command_present just && zsh-defer -mp source_completion just --completions zsh
 is_command_present kubectl && zsh-defer -mp source_completion kubectl completion zsh
 is_command_present gh && zsh-defer -mp source_completion gh completion -s zsh
