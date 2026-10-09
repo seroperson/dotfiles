@@ -37,6 +37,8 @@ in
   # and `forget --prune` never runs, so snapshots accumulate forever
   systemd.user.services = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
     restic-backups-local.Service.SuccessExitStatus = "3";
+    # caps page cache too, which WSL otherwise keeps pinned on the Windows side
+    restic-backups-local.Service.MemoryHigh = "2G";
     # restore-wsl.cmd falls back to this single file when no restic folder
     # sits next to it, so a new machine needs just the two files
     wsl-backup-archive = {
@@ -44,6 +46,7 @@ in
       Service = {
         Type = "oneshot";
         ExecStart = pkgs.lib.getExe archiveScript;
+        MemoryHigh = "2G";
       };
     };
   };

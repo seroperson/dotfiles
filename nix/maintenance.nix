@@ -31,6 +31,8 @@ let
     Service = {
       Type = "oneshot";
       ExecStart = "${script}";
+      # caps page cache too, which WSL otherwise keeps pinned on the Windows side
+      MemoryHigh = "1G";
     };
   };
 
