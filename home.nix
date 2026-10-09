@@ -21,7 +21,7 @@ let
   pinentryProgram =
     if pkgs.stdenv.isDarwin
     then "${pkgs.unstable.pinentry_mac}/bin/pinentry-mac"
-    else "${pkgs.unstable.pinentry-all}/bin/pinentry";
+    else "${pkgs.unstable.pinentry-curses}/bin/pinentry-curses";
 
   # unified session picker for CC/pi/Codex/etc sessions; built from the pinned
   # source flake input, reusing its Cargo.lock so no hash pinning is needed
@@ -132,7 +132,6 @@ in
   ]) ++ onLinux (with pkgs.unstable; [
     # wsl-open is WSL-only
     wsl-open
-    pinentry-all
     # CDP browser for pi-chrome-devtools; driven headless (no WSLg here)
     chromium
     # chromium headless finds zero system fonts on bare WSL, which renders
