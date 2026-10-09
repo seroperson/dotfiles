@@ -24,6 +24,13 @@ return {
           }, "\n"),
         },
       },
+      notifier = {
+        -- LSP format and write chatter; warnings and errors always get through
+        filter = function(notif)
+          if notif.level == "warn" or notif.level == "error" then return true end
+          return not (notif.msg:match "formatted" or notif.msg:match "Format" or notif.msg:match "write")
+        end,
+      },
     },
   },
 
