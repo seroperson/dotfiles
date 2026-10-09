@@ -129,6 +129,7 @@
         name = "seroperson.me/dotfiles";
         tag = "latest";
         extraPkgs = with pkgs; [
+          git
           ps
           gnused
           coreutils

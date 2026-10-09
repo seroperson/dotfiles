@@ -67,7 +67,6 @@ in
   # environment.
   home.packages = (with pkgs.unstable; [
     # Shell and tools
-    git
     zsh
     ripgrep # Searching file content
     jq # Json manipulation
@@ -90,7 +89,6 @@ in
     herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
-    gnupg # GPG (pinentry installed per-platform below)
     llmAgents.rtk # Improved CLI tools for LLMs (nixpkgs lags behind `rtk hook codex`)
     tree # `rtk tree` wraps it
 
@@ -123,7 +121,6 @@ in
 
     # Python
     pkgs.uv
-    python313
 
     # nix
     pkgs.nixd
@@ -140,7 +137,11 @@ in
     noto-fonts
     noto-fonts-color-emoji
   ]) ++ onDarwin (with pkgs.unstable; [
+    # Linux gets these from pacman, whose dirs come first in PATH
+    git
+    gnupg
     pinentry_mac
+    python313
     gitlab-runner # `gitlab-runner register`; the launchd agent below runs it
   ]);
 
