@@ -15,7 +15,7 @@ export GNUPGHOME="$XDG_CONFIG_HOME/gnupg"
 # disposable tool state goes under ~/.cache, which the backup skips
 export CHROME_CONFIG_HOME="$XDG_CACHE_HOME"
 
-export PATH=$PATH:$HOME/.local/share/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.nix-profile/bin:/opt/cuda/bin
+export PATH=$PATH:$HOME/.local/share/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.nix-profile/bin
 
 # }}}
 
