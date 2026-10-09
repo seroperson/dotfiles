@@ -34,6 +34,10 @@ backup-list:
     restic -r /mnt/d/wsl-backups/restic \
       --password-file ~/.config/restic/password snapshots
 
+# apply the root-owned WSL tuning: sysctl, zram swap, nix-daemon slice and substituter
+wsl-system:
+    sudo bash windows/wsl-system.sh
+
 # delete stale node_modules and target dirs under ~/Development
 sweep-builds:
     sweep-builds

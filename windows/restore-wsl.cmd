@@ -110,6 +110,7 @@ finish)
   zsh=$home/.nix-profile/bin/zsh
   grep -qxF "$zsh" /etc/shells || echo "$zsh" >> /etc/shells
   usermod -s "$zsh" "$RESTORE_USER"
+  bash "$home/.dotfiles/windows/wsl-system.sh"
   ;;
 esac
 '@
@@ -215,7 +216,7 @@ try {
   # systemd=true from /etc/wsl.conf only applies to a freshly started distro
   Invoke-Wsl --terminate $Distro
   if (-not (Invoke-Stage home $User)) { throw 'home-manager activation failed' }
-  if (-not (Invoke-Stage finish root)) { throw 'switching the login shell failed' }
+  if (-not (Invoke-Stage finish root)) { throw 'switching the login shell or windows/wsl-system.sh failed' }
   Invoke-Wsl --set-default $Distro
   Remove-Item $ScriptFile
 
