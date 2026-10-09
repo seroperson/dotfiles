@@ -1,6 +1,8 @@
 { config, pkgs, homeDirectory, ... }:
 let
   home = pkgs.lib.removeSuffix "/" homeDirectory;
+  # /mnt/d, not the ext4 root: a repo inside the vhdx dies with the vhdx
+  repo = "/mnt/d/wsl-backups/restic";
 
   # the latest snapshot copied into a fresh repo keeps the archive encrypted
   # with the same password, and wslconfig goes first so tar.exe -q finds it fast
@@ -39,6 +41,17 @@ in
     restic-backups-local.Service.SuccessExitStatus = "3";
     # caps page cache too, which WSL otherwise keeps pinned on the Windows side
     restic-backups-local.Service.MemoryHigh = "2G";
+    restic-check-local = {
+      Unit.Description = "Verify the restic repository";
+      # timers that fire together on boot queue both, and a backup cannot wait out check's exclusive lock
+      Unit.After = [ "restic-backups-local.service" ];
+      Service = {
+        Type = "oneshot";
+        Environment = [ "RESTIC_CACHE_DIR=%C" ];
+        ExecStart = "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${home}/.config/restic/password --retry-lock 1h check";
+        MemoryHigh = "2G";
+      };
+    };
     # restore-wsl.cmd falls back to this single file when no restic folder
     # sits next to it, so a new machine needs just the two files
     wsl-backup-archive = {
@@ -52,6 +65,15 @@ in
   };
 
   systemd.user.timers = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+    restic-check-local = {
+      Unit.Description = "Daily restic repository check";
+      Timer = {
+        # mid-hour, clear of the hourly backup and of the archive's 00:00-00:30 window
+        OnCalendar = "*-*-* 00:45:00";
+        Persistent = true;
+      };
+      Install.WantedBy = [ "timers.target" ];
+    };
     wsl-backup-archive = {
       Unit.Description = "Daily wsl-backup.tar refresh";
       Timer = {
@@ -66,8 +88,7 @@ in
   services.restic.backups = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
     local = {
       package = pkgs.unstable.restic;
-      # /mnt/d, not the ext4 root: a repo inside the vhdx dies with the vhdx
-      repository = "/mnt/d/wsl-backups/restic";
+      repository = repo;
       passwordFile = "${home}/.config/restic/password";
       initialize = true;
 
@@ -144,6 +165,9 @@ in
         "${home}/.pi/agent/npm"
         "${home}/.local/state/nix"
       ];
+
+      # pruneOpts would turn it on after every hourly run, restic-check-local does it daily
+      runCheck = false;
 
       pruneOpts = [
         "--keep-hourly 24"
