@@ -113,3 +113,5 @@
 # last, so private/gitconfig can override excludesfile; git skips it when missing
 [include]
     path = ~/.config/private/gitconfig
+[safe]
+	directory = *
