@@ -1,6 +1,6 @@
 #!/bin/zsh
 
-# Load home-manager session variables (e.g. LD_LIBRARY_PATH)
+# Load home-manager session variables (e.g. NO_PROXY)
 [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ] && source "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
 
 export PATH="$PATH:$ZDOTDIR/bin"

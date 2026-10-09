@@ -152,20 +152,7 @@ in
     # bun (pi) honors HTTP_PROXY, so loopback MCP servers need an explicit bypass
     NO_PROXY = "127.0.0.1,localhost,.svc.cluster.local";
     no_proxy = "127.0.0.1,localhost,.svc.cluster.local";
-  } // (
-    # LD_LIBRARY_PATH is a no-op on macOS (the dyld loader ignores it), so these
-    # native-linking hints only make sense on Linux
-    pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (with pkgs; {
-      LD_LIBRARY_PATH = lib.concatStringsSep ":" [
-        (lib.makeLibraryPath [
-          libclang
-          glib
-        ])
-        "$HOME/.nix-profile/lib"
-        "$LD_LIBRARY_PATH"
-      ];
-    })
-  );
+  };
 
   home.file.".zshenv" = {
     source = fileReference ./.zshenv;
