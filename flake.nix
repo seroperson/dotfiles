@@ -31,10 +31,10 @@
     # binary cache, so each bump is a ~6min source build on this machine.
     # deliberately not following our nixpkgs: the build pins its own
     # nixpkgs-unstable + rust-overlay toolchain
-    # pinned to a preview tag: bumps are explicit - pick the newest tag at
-    # https://github.com/herdrdev/herdr/releases and swap it below
+    # pinned to a tag (preview or release): bumps are explicit - pick the newest
+    # tag at https://github.com/herdrdev/herdr/releases and swap it below
     herdr = {
-      url = "github:herdrdev/herdr/preview-2026-09-21-0ff0f27e2226";
+      url = "github:herdrdev/herdr/v0.9.3";
     };
     # not in nixpkgs and ships no nix expression; source-only input built in
     # home.nix via rustPlatform.buildRustPackage
