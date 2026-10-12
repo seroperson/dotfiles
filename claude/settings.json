@@ -73,6 +73,10 @@
           {
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/no-sleep.sh"
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/bg-chain-guard.sh"
           }
         ]
       },
