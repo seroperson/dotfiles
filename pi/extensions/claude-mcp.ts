@@ -1,133 +1,64 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Hosts pi-mcp-adapter in SDK mode so that Claude Code's user-scope project
-// servers (~/.claude.json projects[cwd].mcpServers) are merged into the
-// config. The other Claude scopes are covered without this extension:
-// project-scope .mcp.json files and the claude-code import for the global
-// mcpServers are both read by the adapter's own config loader
-//
-// The package entry in settings.json must keep "extensions": [], otherwise
-// its default export would start a second adapter and both would register
-// competing mcp tools. registerMcpServer cannot bridge this from outside:
-// pi gives every extension its own ExtensionAPI, and the adapter keys its
-// registrar map by the instance it was installed with
+// pi's built-in MCP reads only its own mcp.json files, so Claude Code's servers are registered here
 
-type ServerDef = {
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  url?: string;
-  headers?: Record<string, string>;
-  type?: string;
-};
+type Json = Record<string, any>;
 
-type McpConfig = {
-  mcpServers: Record<string, Record<string, unknown>>;
-  settings?: Record<string, unknown>;
-};
-
-type McpStatusSnapshot = {
-  servers: Array<{ name: string; status: string; disabled: boolean }>;
-};
-
-const packageFile = (file: string) =>
-  join(homedir(), ".pi", "agent", "npm", "node_modules", "pi-mcp-adapter", file);
-
-const readProjectServers = (cwd: string): Record<string, ServerDef> => {
-  const file = join(homedir(), ".claude.json");
+const readJson = (file: string): Json => {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
-    const servers = raw?.projects?.[cwd]?.mcpServers;
-    if (servers && typeof servers === "object" && !Array.isArray(servers)) {
-      return servers;
-    }
+    return raw && typeof raw === "object" ? raw : {};
   } catch {
-    // unreadable or malformed ~/.claude.json, nothing to bridge
+    return {};
   }
-  return {};
 };
 
-// Claude tags remote servers with type sse/http, the adapter wants
-// httpTransport instead; stdio entries already share the same shape
-const toDefinition = (def: ServerDef): Record<string, unknown> | undefined => {
-  if (def.command) {
-    return { command: def.command, args: def.args, env: def.env };
-  }
-  if (def.url) {
-    if (def.type === "sse") {
-      return { url: def.url, headers: def.headers, httpTransport: "sse" };
-    }
-    return { url: def.url, headers: def.headers };
-  }
-  return undefined;
-};
-
-export default async function (pi: ExtensionAPI) {
-  let createMcpAdapter: (options: { config: McpConfig }) => (pi: ExtensionAPI) => void;
-  let loadMcpConfig: (overridePath?: string, cwd?: string) => McpConfig;
-  let statusEvent: string;
-  try {
-    const index = (await import(packageFile("index.ts"))) as {
-      createMcpAdapter: (options: { config: McpConfig }) => (pi: ExtensionAPI) => void;
-      MCP_STATUS_EVENT: string;
-    };
-    const configModule = (await import(packageFile("config.ts"))) as {
-      loadMcpConfig: (overridePath?: string, cwd?: string) => McpConfig;
-    };
-    createMcpAdapter = index.createMcpAdapter;
-    loadMcpConfig = configModule.loadMcpConfig;
-    statusEvent = index.MCP_STATUS_EVENT;
-  } catch (err) {
-    pi.on("session_start", async (_event, ctx) => {
-      ctx.ui.notify(`claude-mcp: pi-mcp-adapter unavailable: ${err}`, "error");
-    });
-    return;
-  }
-
+export default function (pi: ExtensionAPI) {
   const cwd = process.cwd();
-  const config = loadMcpConfig(undefined, cwd);
-  for (const [name, def] of Object.entries(readProjectServers(cwd))) {
-    // standard sources (mcp.json, .mcp.json, pi overrides) keep precedence
-    // over Claude's user scope
-    if (name in config.mcpServers) continue;
-    const definition = toDefinition(def);
-    if (definition) {
-      config.mcpServers[name] = definition;
+  const claudeJson = readJson(join(homedir(), ".claude.json"));
+  const local: Json = claudeJson.projects?.[cwd] ?? {};
+  const settings = [
+    readJson(join(homedir(), ".claude", "settings.json")),
+    readJson(join(cwd, ".claude", "settings.json")),
+    readJson(join(cwd, ".claude", "settings.local.json")),
+    local,
+  ];
+  const listed = (key: string) =>
+    new Set<string>(settings.flatMap((s) => (Array.isArray(s[key]) ? s[key] : [])));
+  const approveAll = settings.some((s) => s.enableAllProjectMcpServers === true);
+  const approved = listed("enabledMcpjsonServers");
+  const rejected = listed("disabledMcpjsonServers");
+  const disabled = listed("disabledMcpServers");
+
+  const isApproved = (name: string) => !rejected.has(name) && (approveAll || approved.has(name));
+  const project = Object.entries<Json>(readJson(join(cwd, ".mcp.json")).mcpServers ?? {});
+  // a cloned repo's .mcp.json must not start commands Claude Code was never allowed to run
+  const pending = Object.fromEntries(
+    project.filter(([name]) => !isApproved(name)).map(([name, def]) => [name, { ...def, enabled: false }]),
+  );
+  // Claude's precedence is local over project over user; unapproved project servers shadow nothing
+  const servers: Json = {
+    ...pending,
+    ...claudeJson.mcpServers,
+    ...Object.fromEntries(project.filter(([name]) => isApproved(name))),
+    ...local.mcpServers,
+  };
+
+  const errors: string[] = [];
+  for (const [name, def] of Object.entries(servers)) {
+    try {
+      pi.registerMcpServer(name, disabled.has(name) ? { ...def, enabled: false } : def);
+    } catch (err) {
+      errors.push(`${name}: ${err instanceof Error ? err.message : err}`);
     }
   }
 
-  // the adapter paints its footer status with the theme accent color, which
-  // clashes with the starship segment background and hides the emoji from
-  // pi-starship's icon detection (doubled plug). Own the footer instead:
-  // plain text under the same "mcp" key, styled by whatever renders it
-  config.settings = { ...(config.settings ?? {}), mcpFooterStatus: "off" };
-
-  let ui: ExtensionContext["ui"] | undefined;
-  pi.on("session_start", async (_event, ctx) => {
-    ui = ctx.ui;
-  });
-  pi.on("session_shutdown", async () => {
-    ui = undefined;
-  });
-
-  pi.events.on(statusEvent, (snapshot: McpStatusSnapshot) => {
-    if (!ui) return;
-    const enabled = snapshot.servers.filter((s) => !s.disabled);
-    if (enabled.length === 0) {
-      ui.setStatus("mcp", undefined);
-      return;
-    }
-    const label = enabled.length === 1 ? "server" : "servers";
-    const failed = enabled.filter((s) => s.status === "failed").length;
-    const auth = enabled.filter((s) => s.status === "needs-auth").length;
-    let text = `${enabled.length} ${label} enabled`;
-    if (failed > 0) text += `, ${failed} failed`;
-    if (auth > 0) text += `, ${auth} needs auth`;
-    ui.setStatus("mcp", `MCP: ${text}`);
-  });
-
-  createMcpAdapter({ config })(pi);
+  if (errors.length > 0) {
+    pi.on("session_start", async (_event, ctx) => {
+      ctx.ui.notify(`claude-mcp: skipped ${errors.join("; ")}`, "warning");
+    });
+  }
 }

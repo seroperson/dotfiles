@@ -10,13 +10,27 @@
   ],
   "compaction": {
     "modelOverrides": {
-      "zai/glm-5.2": { "reserveTokens": 600000 },
-      "zai/glm-5.2-highspeed": { "reserveTokens": 600000 },
-      "zai/glm-5.3": { "reserveTokens": 600000 },
-      "zai/glm-5.3-flash": { "reserveTokens": 600000 },
-      "zai/glm-5.3-highspeed": { "reserveTokens": 600000 },
-      "deepseek/deepseek-flash": { "reserveTokens": 600000 },
-      "deepseek/deepseek-v4-pro": { "reserveTokens": 600000 }
+      "zai/glm-5.2": {
+        "reserveTokens": 600000
+      },
+      "zai/glm-5.2-highspeed": {
+        "reserveTokens": 600000
+      },
+      "zai/glm-5.3": {
+        "reserveTokens": 600000
+      },
+      "zai/glm-5.3-flash": {
+        "reserveTokens": 600000
+      },
+      "zai/glm-5.3-highspeed": {
+        "reserveTokens": 600000
+      },
+      "deepseek/deepseek-flash": {
+        "reserveTokens": 600000
+      },
+      "deepseek/deepseek-v4-pro": {
+        "reserveTokens": 600000
+      }
     }
   },
   "retry": {
@@ -27,23 +41,18 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "0.87.1",
+  "lastChangelogVersion": "1.1.0",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship@0.56.3",
-    "npm:@narumitw/pi-chrome-devtools@0.53.4",
-    "npm:pi-web-access@0.30.0",
+    "npm:@narumitw/pi-starship@0.58.0",
+    "npm:pi-web-access@0.38.0",
     "npm:pi-import-claude-history",
-    {
-      "source": "npm:pi-mcp-adapter",
-      "extensions": []
-    },
     "npm:pi-tool-display",
     "npm:@xynogen/pix-bash",
     "npm:@narumitw/pi-goal",
     "npm:pi-subagents",
     "npm:speak-like-you-eat",
-    "git:github.com/fitchmultz/pi-change-working-dir@v0.4.3"
+    "git:github.com/fitchmultz/pi-change-working-dir@v0.6.0"
   ],
   "editorPaddingX": 2,
   "hideThinkingBlock": true,

@@ -14,8 +14,8 @@
  * pi-starship.toml's root format ends at $extension_status with no cap of its
  * own, and why this must stay the last extension publishing a footer status:
  * statuses share one styled group, and anything after the cap would float
- * loose. claude-mcp.ts ("mcp") and session-name.ts ("session") are the other
- * two publishers, both ahead of this one through alphabetical load order.
+ * loose. session-name.ts ("session") is the other publisher, ahead of this
+ * one through alphabetical load order.
  * Colors come from pi-starship.toml's active palette, read through smol-toml
  * by absolute path because pi's compiled-Bun runtime never touches disk for
  * bare specifiers (see smol-toml-resolve.ts)
