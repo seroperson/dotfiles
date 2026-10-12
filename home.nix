@@ -132,7 +132,7 @@ in
   ]) ++ onLinux (with pkgs.unstable; [
     # wsl-open is WSL-only
     wsl-open
-    # CDP browser for pi-chrome-devtools; driven headless (no WSLg here)
+    # CDP browser for pi's Chrome DevTools MCP server; driven headless (no WSLg here)
     chromium
     # chromium headless finds zero system fonts on bare WSL, which renders
     # screenshot text as tofu; keep a base set in the profile
@@ -223,9 +223,8 @@ in
     source = fileReference ./pi/pi;
   };
 
-  # pi-chrome-devtools launches its managed browser headed and has no headless
-  # option; this WSL2 box has no display, so browser.executablePath in the
-  # machine-owned ~/.pi/agent/pi-chrome-devtools.json points here instead.
+  # Chrome DevTools MCP launches its browser through this wrapper: the
+  # --executable-path in the machine-owned ~/.pi/agent/mcp.json points here.
   # Linux-only, like the chromium it wraps
   home.file.".local/share/bin/chromium-cdp" = pkgs.lib.mkIf pkgs.stdenv.isLinux {
     source = fileReference ./pi/chromium-cdp;
