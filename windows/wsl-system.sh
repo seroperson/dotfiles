@@ -13,6 +13,8 @@ put() {
   fi
 }
 touched() { printf '%s\n' "${changed[@]}" | grep -q "$@"; }
+# docker and gitlab-runner are pacman packages a fresh distro may not have yet
+has_unit() { systemctl cat "$1" >/dev/null 2>&1; }
 
 put /etc/sysctl.d/90-wsl.conf <<'EOF'
 # WSL boots with 0; compaction builds the free 128K blocks that page reporting hands back to Windows
@@ -86,7 +88,7 @@ EOF
 
 # it carries the runner token, so it lives in private/ too; put keeps the mode of the packaged file
 runner="$private/gitlab-runner.toml"
-if [ -f "$runner" ]; then
+if [ -f "$runner" ] && has_unit gitlab-runner.service; then
   chmod 600 /etc/gitlab-runner/config.toml
   put /etc/gitlab-runner/config.toml <"$runner"
 fi
@@ -99,9 +101,11 @@ systemctl enable -q --now fstrim.timer
 # a restart pulls swapped pages back into RAM or kills running builds, so only on a change
 touched zram-swap && systemctl restart zram-swap.service
 touched -e /etc/nix/ -e nix-daemon -e background.slice && systemctl restart nix-daemon.service
-touched /etc/docker/ && systemctl try-restart docker.service
-systemctl enable -q --now docker.service
+if has_unit docker.service; then
+  touched /etc/docker/ && systemctl try-restart docker.service
+  systemctl enable -q --now docker.service
+fi
 # the runner reloads config.toml by itself
-[ -f "$runner" ] && systemctl enable -q --now gitlab-runner.service
+[ -f "$runner" ] && has_unit gitlab-runner.service && systemctl enable -q --now gitlab-runner.service
 
 printf 'changed: %s\n' "${changed[@]:-nothing}"
