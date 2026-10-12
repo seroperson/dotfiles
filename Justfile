@@ -34,7 +34,7 @@ backup-list:
     restic -r /mnt/d/wsl-backups/restic \
       --password-file ~/.config/restic/password snapshots
 
-# apply the root-owned WSL tuning: sysctl, zram swap, nix-daemon slice and substituter
+# apply the root-owned WSL tuning: sysctl, zram swap, nix-daemon slice and substituter, docker and the CI runner
 wsl-system:
     sudo bash windows/wsl-system.sh
 

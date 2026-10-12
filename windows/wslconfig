@@ -15,3 +15,5 @@ dnsProxy=false
 networkingMode=NAT
 [experimental]
 bestEffortDnsParsing=true
+# new distros only, an existing one needs `wsl --manage <distro> --set-sparse true`
+sparseVhd=true

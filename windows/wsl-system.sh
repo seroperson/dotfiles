@@ -56,9 +56,19 @@ put /etc/systemd/system/nix-daemon.service.d/background.conf <<'EOF'
 Slice=background.slice
 EOF
 
+# systemd counts WSL as a container and fstrim skips containers, yet / here is a real ext4.vhdx
+for unit in fstrim.timer fstrim.service; do
+  put /etc/systemd/system/$unit.d/wsl.conf <<'EOF'
+[Unit]
+ConditionVirtualization=
+EOF
+done
+
+private="$(dirname "$(readlink -f "$0")")/../private"
+
 # the user is not in trusted-users, so only the daemon's own config can add a substituter
 # it names a private project, so it lives in the untracked private/ repo
-substituter="$(dirname "$(readlink -f "$0")")/../private/nix-local.conf"
+substituter="$private/nix-local.conf"
 if [ -f "$substituter" ]; then
   put /etc/nix/local.conf <"$substituter"
   grep -qxF '!include local.conf' /etc/nix/nix.conf || {
@@ -67,11 +77,31 @@ if [ -f "$substituter" ]; then
   }
 fi
 
+# json-file, the default, never rotates container logs
+put /etc/docker/daemon.json <<'EOF'
+{
+  "log-driver": "local"
+}
+EOF
+
+# it carries the runner token, so it lives in private/ too; put keeps the mode of the packaged file
+runner="$private/gitlab-runner.toml"
+if [ -f "$runner" ]; then
+  chmod 600 /etc/gitlab-runner/config.toml
+  put /etc/gitlab-runner/config.toml <"$runner"
+fi
+
 sysctl -q -p /etc/sysctl.d/90-wsl.conf
 systemctl daemon-reload
 systemctl enable -q zram-swap.service
+# on a sparse ext4.vhdx a trim hands freed blocks back to Windows, catching what the discard mount misses
+systemctl enable -q --now fstrim.timer
 # a restart pulls swapped pages back into RAM or kills running builds, so only on a change
 touched zram-swap && systemctl restart zram-swap.service
 touched -e /etc/nix/ -e nix-daemon -e background.slice && systemctl restart nix-daemon.service
+touched /etc/docker/ && systemctl try-restart docker.service
+systemctl enable -q --now docker.service
+# the runner reloads config.toml by itself
+[ -f "$runner" ] && systemctl enable -q --now gitlab-runner.service
 
 printf 'changed: %s\n' "${changed[@]:-nothing}"
