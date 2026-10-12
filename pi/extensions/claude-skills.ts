@@ -22,7 +22,7 @@ function discover(dir: string): string[] {
 	const home = homedir();
 	const paths: string[] = [];
 	let current: string | undefined = dir;
-	while (current && current !== home) {
+	while (current && current !== home && current !== dirname(current)) {
 		const skills = join(current, ".claude", "skills");
 		if (existsSync(skills)) paths.push(skills);
 		// git root holds the project's .claude, no need to look past it
