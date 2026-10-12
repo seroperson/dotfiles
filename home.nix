@@ -196,6 +196,9 @@ in
   home.file.".claude/statusline.py" = {
     source = fileReference ./claude/statusline.py;
   };
+  home.file.".claude/import-pi-session.py" = {
+    source = fileReference ./claude/import-pi-session.py;
+  };
   # replace-mode rewrites carry no visible header, so the rewrite prompt makes
   # the model emit one; see CLAUDISH_PROMPT_FILE in the wrapper below
   home.file.".claude/claudish-prompt.txt" = {

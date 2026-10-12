@@ -280,6 +280,15 @@ picr() {
 	pi --session "$fresh[1]"
 }
 
+# picr in reverse: write a pi session out as a Claude Code transcript under the
+# current dir's project, where `--resume <id>` looks, and open it in claudex.
+# Args match picr: session id, id prefix, or .jsonl path, plus --mode/--turns
+claudexpr() {
+    local id
+    id=$(python3 "$HOME/.claude/import-pi-session.py" "$@") || return
+    claudex --resume "$id"
+}
+
 # opencode equivalents. --auto is its --dangerously-skip-permissions: it
 # auto-approves anything not explicitly denied in opencode.jsonc
 ocds() {
