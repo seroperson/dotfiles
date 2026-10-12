@@ -48,6 +48,7 @@ in
     ./nix/backup.nix
     ./nix/maintenance.nix
     ./nix/guard.nix
+    ./nix/hermes.nix
     ./nix/wsl.nix
   ]
   # private/ is a gitignored nested repo the flake copy never has, so --impure reads it in place

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# hermes scrubs only the provider keys it knows from its terminal tool, so
+# others from machine-based.zshenv (MOONSHOT_API_KEY, CLAUDISH_ANTHROPIC_KEY)
+# would reach the model through `env`. Drop every credential-shaped variable
+# but the one hermes itself reads, then exec the real binary
+for name in $(compgen -e); do
+  case "$name" in
+  ZAI_API_KEY) ;;
+  *_KEY | *_TOKEN | *SECRET* | *PASSWORD* | *PASSWD*) unset "$name" ;;
+  esac
+done
+# kubectl falls back to ~/.kube/config when KUBECONFIG is unset, so a custom
+# KUBECONFIG survives as is; `HERMES_KUBE=0 hermes` points it at nothing again
+[ "${HERMES_KUBE:-1}" = 0 ] && export KUBECONFIG=/dev/null
+exec "$HOME/.nix-profile/bin/hermes" "$@"

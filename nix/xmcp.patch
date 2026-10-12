@@ -1,0 +1,48 @@
+diff --git a/server.py b/server.py
+index 7930e87..5df2812 100644
+--- a/server.py
++++ b/server.py
+@@ -3,6 +3,7 @@ import http.server
+ import logging
+ import os
+ import socketserver
++import sys
+ import threading
+ import time
+ import urllib.parse
+@@ -286,9 +287,9 @@ def print_tool_list(spec: dict) -> None:
+                 tools.append(f"{method.upper()} {path}")
+ 
+     tools.sort()
+-    print(f"Loaded {len(tools)} tools from OpenAPI:")
++    print(f"Loaded {len(tools)} tools from OpenAPI:", file=sys.stderr)
+     for tool in tools:
+-        print(f"- {tool}")
++        print(f"- {tool}", file=sys.stderr)
+ 
+ 
+ def get_auth_headers(oauth_token: str | None = None) -> dict:
+@@ -307,7 +308,10 @@ def build_oauth1_client() -> OAuth1Client:
+         raise RuntimeError(
+             "Missing X_OAUTH_CONSUMER_KEY or X_OAUTH_CONSUMER_SECRET for OAuth1 signing."
+         )
+-    access_token, access_secret = run_oauth1_flow()
++    access_token = os.getenv("X_OAUTH_ACCESS_TOKEN")
++    access_secret = os.getenv("X_OAUTH_ACCESS_TOKEN_SECRET")
++    if not access_token or not access_secret:
++        raise RuntimeError("Missing X_OAUTH_ACCESS_TOKEN or X_OAUTH_ACCESS_TOKEN_SECRET.")
+     if is_truthy(os.getenv("X_OAUTH_PRINT_TOKENS", "0")):
+         print("OAuth1 access token:", access_token)
+         print("OAuth1 access token secret:", access_secret)
+@@ -452,10 +456,7 @@ def create_mcp() -> FastMCP:
+ 
+ 
+ def main() -> None:
+-    host = os.getenv("MCP_HOST", "127.0.0.1")
+-    port = int(os.getenv("MCP_PORT", "8000"))
+-    mcp = create_mcp()
+-    mcp.run(transport="http", host=host, port=port)
++    create_mcp().run(transport="stdio")
+ 
+ 
+ if __name__ == "__main__":

@@ -162,7 +162,7 @@ nix-repl> builtins.attrNames homeConfigurations.seroperson
 
 ## 🧠 Agent skills
 
-Claude Code, `pi`, `zcode` and `codex` share one skill set through
+Claude Code, `pi`, `zcode`, `codex` and `hermes` share one skill set through
 `~/.claude/skills`, a plain directory for hand-written skills.
 
 ## 🩹 Local patches

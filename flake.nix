@@ -48,9 +48,28 @@
       url = "github:Dicklesworthstone/destructive_command_guard/5ed0250a5a3811bdb639dde128fd0d3872a9de8f";
       flake = false;
     };
+    # ships its own Home Manager module, imported in nix/hermes.nix. Pinned to a
+    # main commit: the newest tag (v2026.9.24) predates its GLM-5.3 thinking fix.
+    # deliberately not following our nixpkgs: its uv2nix build pins nixos-unstable
+    hermes-agent = {
+      url = "github:NousResearch/hermes-agent/0670ba45240b734c1e6f6d1d5ead87233f37df49";
+    };
+    # X's official MCP server: a bare server.py with no tags or nix expression;
+    # built and patched in nix/hermes.nix
+    xmcp = {
+      url = "github:xdevplatform/xmcp/63d34362d88ed9f94d54ccd5ecd5bb4d12e11759";
+      flake = false;
+    };
+    # an unofficial Threads API MCP server: no tags, no lockfile, ships type
+    # errors and a bin path that never compiled; built with both files patched
+    # in nix/hermes.nix (see hermes/threads-mcp-package.json for the pins)
+    threads-mcp = {
+      url = "github:poisonstefani-dev/threads-mcp/fc21f137e8b2c660b0acbbc901be6d101ed958c4";
+      flake = false;
+    };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, hermes-agent, xmcp, threads-mcp, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
@@ -68,6 +87,9 @@
             herdrUpstream = herdr.packages.${system}.herdr;
             agfSrc = agf;
             dcgSrc = dcg;
+            hermesAgent = hermes-agent;
+            xmcpSrc = xmcp;
+            threadsMcpSrc = threads-mcp;
             # platform package filters, used inline in home.nix as
             # `onLinux [ ... ]` / `onDarwin [ ... ]` (each yields [] off-platform)
             onLinux = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux;
