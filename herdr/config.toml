@@ -38,6 +38,10 @@ show_agent_labels_on_pane_borders = true
 # every Done/Request notification only logged a warning instead of playing
 enabled = false
 
+[ui.toast]
+# default "off" silently drops every toast, `herdr notification show` included
+delivery = "herdr"
+
 [ui.sidebar.agents]
 # usagebar (herdr-agent-usage) publishes $limit (plan window left) and
 # $context (context window used) as pane metadata; merged into the rows above.
@@ -105,20 +109,6 @@ type = "shell"
 command = "herdr plugin pane open --plugin palette --entrypoint palette"
 description = "Command palette"
 
-# Smart Rename (iurysza/herdr-tab-smart-rename): rename via DeepSeek instead
-# of the old Stop-hook terminal-title copy
-[[keys.command]]
-key = "prefix+t"
-type = "plugin_action"
-command = "tab-smart-rename.rename-now"
-description = "Smart rename current tab"
-
-[[keys.command]]
-key = "prefix+alt+t"
-type = "plugin_action"
-command = "tab-smart-rename.rename-all"
-description = "Force smart rename all tabs"
-
 # zcode is missing from `herdr agent start --kind`, so it gets a tab of its own
 # the long way round; the other agents are launched from the shell
 [[keys.command]]
@@ -126,3 +116,11 @@ key = "prefix+z"
 type = "shell"
 command = "~/.config/herdr/new-zcode-tab.sh"
 description = "New tab running zcode"
+
+# sidebar clicks can't be bound, so click the agent to focus it, then copy.
+# WSL-only: clip.exe is not on PATH here
+[[keys.command]]
+key = "prefix+y"
+type = "shell"
+command = '''id=$(herdr pane get "$HERDR_ACTIVE_PANE_ID" | jq -rj '.result.pane.agent_session.value // empty') && [ -n "$id" ] && printf %s "$id" | /mnt/c/Windows/System32/clip.exe && herdr notification show "Copied session id" --body "$id"'''
+description = "Copy focused agent's session id"
