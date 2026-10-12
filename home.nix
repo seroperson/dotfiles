@@ -90,6 +90,7 @@ in
     herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
+    glab # GitLab client
     llmAgents.rtk # Improved CLI tools for LLMs (nixpkgs lags behind `rtk hook codex`)
     tree # `rtk tree` wraps it
 
