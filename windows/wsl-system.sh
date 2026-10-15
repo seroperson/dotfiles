@@ -80,9 +80,11 @@ if [ -f "$substituter" ]; then
 fi
 
 # json-file, the default, never rotates container logs
+# the runner's cgroup_parent covers only CI jobs, this moves compose containers into background.slice too
 put /etc/docker/daemon.json <<'EOF'
 {
-  "log-driver": "local"
+  "log-driver": "local",
+  "cgroup-parent": "background.slice"
 }
 EOF
 
