@@ -1,0 +1,61 @@
+id = "agent-mark"
+name = "Agent Mark"
+version = "0.1.0"
+min_herdr_version = "0.9.3"
+description = "Color-mark individual agents in the sidebar, remembered per agent session"
+platforms = ["linux", "macos"]
+
+[[startup]]
+command = ["python3", "agent-mark.py", "restore-all"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["python3", "agent-mark.py", "restore"]
+
+[[actions]]
+id = "cycle"
+title = "Agent mark: cycle color"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "cycle"]
+
+[[actions]]
+id = "red"
+title = "Agent mark: red"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "red"]
+
+[[actions]]
+id = "peach"
+title = "Agent mark: peach"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "peach"]
+
+[[actions]]
+id = "yellow"
+title = "Agent mark: yellow"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "yellow"]
+
+[[actions]]
+id = "green"
+title = "Agent mark: green"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "green"]
+
+[[actions]]
+id = "blue"
+title = "Agent mark: blue"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "blue"]
+
+[[actions]]
+id = "mauve"
+title = "Agent mark: mauve"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "set", "mauve"]
+
+[[actions]]
+id = "clear"
+title = "Agent mark: clear"
+contexts = ["pane"]
+command = ["python3", "agent-mark.py", "clear"]

@@ -425,7 +425,19 @@ in
     "herdr/new-zcode-tab.sh" = {
       source = fileReference ./herdr/new-zcode-tab.sh;
     };
+    # local plugin (prefix+m, sidebar color dots), registered by linkHerdrAgentMark
+    "herdr/agent-mark" = {
+      source = fileReference ./herdr/agent-mark;
+      recursive = true;
+    };
   };
+
+  # the link canonicalizes to the repo checkout, so it survives rebuilds
+  home.activation.linkHerdrAgentMark =
+    config.lib.dag.entryAfter [ "linkGeneration" ]
+      ''
+        run ${herdrUpstream}/bin/herdr plugin link "$HOME/.config/herdr/agent-mark" > /dev/null || true
+      '';
 
   nix = {
     enable = true;

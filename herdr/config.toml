@@ -48,11 +48,22 @@ delivery = "herdr"
 # Its providers are compiled in and zcode is not one of them, so zcode fills
 # $context itself from the same pane.report_metadata call (zcode/hooks/herdr.sh)
 rows = [
+  # agent-mark (herdr/agent-mark): one token per color since fg is fixed per
+  # cell; at most one is set, the rest render as nothing
   # pane: the title the per-agent rename hooks report (claude/hooks/herdr-tab-name.sh,
   # opencode plugin, pi extensions/herdr-tab-name.ts) - worktree, else session
   # name, else the agent's own title. Not usagebar's $title, which glues
   # "Tab・Pane" labels together
-  ["state_icon", { token = "pane", fg = "#cdd6f4", bold = true }],
+  [
+    { token = "$mark_red", fg = "#f38ba8" },
+    { token = "$mark_peach", fg = "#fab387" },
+    { token = "$mark_yellow", fg = "#f9e2af" },
+    { token = "$mark_green", fg = "#a6e3a1" },
+    { token = "$mark_blue", fg = "#89b4fa" },
+    { token = "$mark_mauve", fg = "#cba6f7" },
+    "state_icon",
+    { token = "pane", fg = "#cdd6f4", bold = true },
+  ],
   ["workspace", { token = "agent", fg = "#bac2de" }],
   # the contextual default renders $context dim, which is unreadable on the
   # panel background - catppuccin mocha blue, explicitly not dim.
@@ -100,6 +111,14 @@ key = "ctrl+shift+m"
 type = "plugin_action"
 command = "usagebar.refresh"
 description = "Agent Usage: refresh sidebar meters"
+
+# agent-mark (herdr/agent-mark): cycles the focused agent's sidebar color dot;
+# the per-color actions are in the command palette
+[[keys.command]]
+key = "prefix+m"
+type = "plugin_action"
+command = "agent-mark.cycle"
+description = "Agent mark: cycle color"
 
 # Claude announces a /rename to no hook, so its row otherwise waits for the
 # next reply to pick it up (claude/hooks/herdr-tab-name.sh)
