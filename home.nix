@@ -276,6 +276,10 @@ in
         run ${pkgs.bash}/bin/bash ${./pi/patches/apply.sh} \
           "$HOME/.pi/agent/npm/node_modules" ${./pi/patches} ${pkgs.patch}/bin || true
       '';
+  # pi installs with --legacy-peer-deps; peers from a plain npm run shadow the binary's embedded SDK
+  home.file.".pi/agent/npm/.npmrc".text = ''
+    legacy-peer-deps=true
+  '';
 
   # zcode is the odd one out: no nix package fits. `zcode` in nixpkgs and in the
   # llm-agents flake is the Electron desktop app, and the terminal client is an
