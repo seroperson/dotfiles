@@ -1,23 +1,23 @@
 /**
- * Names the herdr tab or pane after the session's first user message.
+ * Labels the herdr sidebar row (and a fresh tab) after the session's first
+ * user message.
  *
  * Claude Code and opencode publish their own auto-generated session titles
  * (copied to the tab by claude/hooks/herdr-tab-name.sh and the opencode
  * plugin); pi has no session titles, so without this its tabs stay on the
  * workspace/cwd name. Deterministic - the first prompt names the session, no
- * model call. One agent per tab claims the tab itself; when several agents
- * share a tab the first one took the tab label, so later ones name only
- * their own pane and every row in the agents sidebar stays distinct
- * (usagebar composes "Tab・Pane" from both labels). Renames once per
- * session: later turns describe follow-ups, and a manual prefix+shift+r
- * rename must win. A /name outranks both: it re-renames the same surface
- * live and survives /resume, and clearing it restores the first-prompt
- * label.
+ * model call. The label is reported as the pane title, which the sidebar's
+ * `pane` token shows; the first agent in a fresh tab also claims the tab
+ * label. Renames once per session: later turns describe follow-ups, and a
+ * manual prefix+shift+r rename must win. A /name outranks both: it
+ * re-renames the same surface live and survives /resume, and clearing it
+ * restores the first-prompt label. A git worktree outranks everything.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const MAX_LABEL = 40;
@@ -39,6 +39,20 @@ function firstUserText(sessionFile: string): string | undefined {
 		}
 	}
 	return undefined;
+}
+
+function worktreeName(cwd: string): string | undefined {
+	try {
+		const [dir, common, top] = execFileSync(
+			"git",
+			["-C", cwd, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000 },
+		).split("\n");
+		return top && dir !== common ? basename(top) : undefined;
+	} catch {
+		// not a git checkout
+		return undefined;
+	}
 }
 
 function toLabel(text: string): string {
@@ -64,6 +78,7 @@ export default function (pi: ExtensionAPI) {
 	// same gate as herdr's own pi integration: headless modes have no pane
 	if (process.env.HERDR_ENV !== "1" || !paneId) return;
 
+	const worktree = worktreeName(process.cwd());
 	let tui = false;
 	let renamed = false;
 	let claimedTab = false;
@@ -77,13 +92,16 @@ export default function (pi: ExtensionAPI) {
 		return text || undefined;
 	};
 
-	const applyLabel = (label: string) => {
-		if (tabId && claimedTab) {
+	const applyLabel = (text: string) => {
+		const label = worktree ?? text;
+		execFile(
+			"herdr",
+			["pane", "report-metadata", paneId, "--source", "herdr-tab-name", "--agent", "pi", "--title", label],
+			() => {},
+		);
+		if (!tabId) return;
+		if (claimedTab) {
 			execFile("herdr", ["tab", "rename", tabId, label], () => {});
-			return;
-		}
-		if (!tabId) {
-			execFile("herdr", ["pane", "rename", paneId, label], () => {});
 			return;
 		}
 		execFile("herdr", ["tab", "get", tabId], (_error, stdout) => {
@@ -98,8 +116,6 @@ export default function (pi: ExtensionAPI) {
 			if (!tab?.label || /^[0-9]+$/.test(tab.label)) {
 				claimedTab = true;
 				execFile("herdr", ["tab", "rename", tabId, label], () => {});
-			} else {
-				execFile("herdr", ["pane", "rename", paneId, label], () => {});
 			}
 		});
 	};

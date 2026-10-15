@@ -48,11 +48,11 @@ delivery = "herdr"
 # Its providers are compiled in and zcode is not one of them, so zcode fills
 # $context itself from the same pane.report_metadata call (zcode/hooks/herdr.sh)
 rows = [
-  # $title (also usagebar): pane label, else tab label, else workspace name -
-  # the tab labels come from the per-agent rename hooks (claude Stop hook,
-  # opencode plugin, pi extensions/herdr-tab-name.ts, zcode/hooks/herdr.sh),
-  # so every agent row shows its task instead of the raw terminal title
-  ["state_icon", { token = "$title", fg = "#cdd6f4", bold = true }],
+  # pane: the title the per-agent rename hooks report (claude/hooks/herdr-tab-name.sh,
+  # opencode plugin, pi extensions/herdr-tab-name.ts) - worktree, else session
+  # name, else the agent's own title. Not usagebar's $title, which glues
+  # "Tab・Pane" labels together
+  ["state_icon", { token = "pane", fg = "#cdd6f4", bold = true }],
   ["workspace", { token = "agent", fg = "#bac2de" }],
   # the contextual default renders $context dim, which is unreadable on the
   # panel background - catppuccin mocha blue, explicitly not dim.
@@ -100,6 +100,14 @@ key = "ctrl+shift+m"
 type = "plugin_action"
 command = "usagebar.refresh"
 description = "Agent Usage: refresh sidebar meters"
+
+# Claude announces a /rename to no hook, so its row otherwise waits for the
+# next reply to pick it up (claude/hooks/herdr-tab-name.sh)
+[[keys.command]]
+key = "prefix+u"
+type = "shell"
+command = "sh ~/.claude/hooks/herdr-tab-name.sh --all"
+description = "Refresh agent labels"
 
 # Command palette (fabiogaliano/herdr-command-palette): every herdr action,
 # live agents, and other plugins' commands (usagebar included) behind fzf
