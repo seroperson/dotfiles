@@ -169,7 +169,13 @@ claudex() {
 # down: the PreToolUse hook (reads the env var) and the CLAUDE.md rule (a static
 # file cannot see the env, so the ban is overridden in the system prompt)
 claudexs() {
-    CLAUDE_ALLOW_BROWSER_SCREENSHOT=1 claudex \
+    local -a devtools
+    # the browser launcher is pi's, so the DevTools MCP is Linux-only
+    if (( ${argv[(Ie)--chrome]} )) && [[ -x ~/.local/share/bin/chromium-cdp ]]; then
+        devtools=(--mcp-config '{"mcpServers":{"chrome-devtools":{"command":"npx","args":["-y","chrome-devtools-mcp@latest","--isolated","--headless","--no-usage-statistics","--no-performance-crux","--executable-path='"$HOME"'/.local/share/bin/chromium-cdp"]}}}')
+    fi
+    # --mcp-config is variadic, so a flag must follow it before the caller's args
+    CLAUDE_ALLOW_BROWSER_SCREENSHOT=1 claudex "${devtools[@]}" \
         --append-system-prompt 'Browser screenshots are enabled for this session: the `computer` screenshot and zoom actions are allowed, overriding the CLAUDE.md rule against them. They still cost ~15k tokens each and are re-read every later turn, so read pages with get_page_text/read_page/find and reach for an image only when the task needs the picture itself.' \
         "$@"
 }
