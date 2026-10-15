@@ -64,6 +64,9 @@ export EMAIL="seroperson@gmail.com"
 
 export NIX_CONFIG="extra-experimental-features = nix-command flakes"
 
+# the systemd agent (services.ssh-agent in home.nix), the one the hermes gateway uses too
+[ -S "$XDG_RUNTIME_DIR/ssh-agent" ] && export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent"
+
 # don't create .lesshst
 export LESSHISTFILE=-
 

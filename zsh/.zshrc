@@ -50,6 +50,9 @@ if [[ ! ${ZIM_HOME}/init.zsh -nt ${ZDOTDIR}/.zimrc ]]; then
   source ${ZIM_HOME}/zimfw.zsh init -q
 fi
 
+# keep the systemd agent .zshenv points at instead of starting a private one
+[ "$OS" = lin ] && zstyle ':omz:plugins:ssh-agent' honor-existing yes
+
 source ${ZIM_HOME}/init.zsh
 
 # Defer-source plugins we don't need on the first prompt (saves ~13ms sync)

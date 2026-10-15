@@ -205,6 +205,13 @@ in
       };
     };
 
+    systemd.user.services.hermes-agent.Service = {
+      # a user unit gets it via a userns that shows root's files as nobody's, which ssh refuses
+      PrivateTmp = lib.mkForce false;
+      # services.ssh-agent's socket (home.nix), shared with the shells
+      Environment = [ "SSH_AUTH_SOCK=%t/ssh-agent" ];
+    };
+
     # ~/.local/share/bin sits ahead of ~/.nix-profile/bin in PATH (see .zshenv)
     home.file.".local/share/bin/hermes" = {
       source = fileReference ../hermes/hermes;

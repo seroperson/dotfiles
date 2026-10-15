@@ -489,6 +489,9 @@ in
     }
   );
 
+  # a fixed socket the hermes gateway can share, unlike the zsh plugin's random one
+  services.ssh-agent.enable = pkgs.stdenv.isLinux;
+
   # the MCP server behind the browser annotations had no supervisor, so it died
   # with whatever shell happened to start it
   systemd.user.services = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
