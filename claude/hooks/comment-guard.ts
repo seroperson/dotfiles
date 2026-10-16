@@ -8,11 +8,16 @@
  * own hand-written files. COMMENT_GUARD_OFF=1 lifts it.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 type Args = Record<string, unknown>;
 
 const SKIP = /\.(md|mdx|json|jsonc|ya?ml|toml|txt|lock|svg|html|csv|ini|env|patch|diff)$/i;
 const LINE = /^(\/\/|#(?!!)|--|;;|\*(?!\/))/;
 const BLOCK_OPEN = /^(\/\*|"""|''')/;
+// the prose rules also read yaml and toml, whose # comments the density rules skip
+const PROSE_SKIP = /\.(md|mdx|json|jsonc|txt|lock|svg|html|csv|ini|env|patch|diff)$/i;
 const BANNER = /^\s*(\/\/|#|--|\/\*|\*)\s*[-=*_#~]{6,}/;
 
 // gloss is the load-bearing signal: this repo's densest real file sits at 0.35,
@@ -129,23 +134,259 @@ function verdict(lines: string[], wholeFile: boolean): string | undefined {
 	return undefined;
 }
 
-export function check(toolInput: Args): string | undefined {
-	if (process.env.COMMENT_GUARD_OFF === "1") return undefined;
-	const added = addedLines(toolInput);
-	return verdict(added.lines, added.wholeFile);
+type Syntax = { line: RegExp; open: RegExp; eol: RegExp; py?: boolean };
+type Kind = "code" | "str" | "line" | "block" | "inline";
+type Verdict = { density?: string; prose: string[] };
+
+const NO_OPEN = /^(?!)/;
+const NO_EOL = /^(?!)/;
+const SLASH_EOL = /\s\/\/(?:\s|$)/;
+const HASH_EOL = /\s#(?:\s|$)/;
+const DASH_EOL = /\s--(?:\s|$)/;
+const C_BLOCK = /^(\/\*)/;
+const JSX_BLOCK = /^(\{\/\*|\/\*)/;
+const HTML_BLOCK = /^(<!--|\/\*)/;
+const PY_BLOCK = /^(?:[rRbBfFuU]{1,2})?("""|''')/;
+const HASH = /^#(?!!)/;
+const CLOSERS: Record<string, string> = { "/*": "*/", "{/*": "*/}", "<!--": "-->" };
+const SYNTAX: [RegExp, Syntax][] = [
+	[/\.(tsx?|mts|cts|jsx?|mjs|cjs)$/i, { line: /^\/\//, open: JSX_BLOCK, eol: SLASH_EOL }],
+	[/\.(svelte|vue)$/i, { line: /^\/\//, open: HTML_BLOCK, eol: SLASH_EOL }],
+	[
+		/\.(cs|java|kts?|go|rs|[ch]|cc|cpp|hpp|swift|scala|proto|dart|php)$/i,
+		{ line: /^\/\//, open: C_BLOCK, eol: SLASH_EOL },
+	],
+	[/\.nix$/i, { line: HASH, open: C_BLOCK, eol: HASH_EOL }],
+	[/\.(pyi?|ipynb)$/i, { line: HASH, open: PY_BLOCK, eol: HASH_EOL, py: true }],
+	[/\.(sql|hs|elm)$/i, { line: /^--/, open: C_BLOCK, eol: DASH_EOL }],
+	[/\.lua$/i, { line: /^--/, open: NO_OPEN, eol: DASH_EOL }],
+	[/\.(el|lisp|clj|cljs|scm)$/i, { line: /^;;/, open: NO_OPEN, eol: NO_EOL }],
+	[/\.s?css$/i, { line: /^(?!)/, open: C_BLOCK, eol: NO_EOL }],
+	[
+		/(\.(sh|bash|zsh|fish|ya?ml|toml|rb|pl|pm|r|exs?|tf|mk)|\.(z|ba)?shrc|(^|\/)(Justfile|Dockerfile|Containerfile|Makefile|\.envrc))$/i,
+		{ line: HASH, open: NO_OPEN, eol: HASH_EOL },
+	],
+];
+const GENERIC: Syntax = { line: /^(\/\/|#(?!!)|;;)/, open: BLOCK_OPEN, eol: NO_EOL };
+const SHEBANG: [RegExp, string][] = [
+	[/\b(ba|z|da|k)?sh\b|\b(ruby|perl)\b/, "x.sh"],
+	[/\bpython/, "x.py"],
+	[/\b(node|bun|deno|tsx)\b/, "x.ts"],
+];
+
+function syntaxFor(path: string, text: string): Syntax {
+	const hit = SYNTAX.find(([re]) => re.test(path));
+	if (hit) return hit[1];
+	const bang = /^#!(.*)/.exec(text)?.[1] ?? "";
+	const probe = SHEBANG.find(([re]) => re.test(bang))?.[1];
+	return (probe && SYNTAX.find(([re]) => re.test(probe))?.[1]) || GENERIC;
 }
 
-export function denialReason(reason: string): string {
-	return (
-		`Comment guard: this edit was rejected because ${reason}. Per the # Comments rules, a comment ` +
-		"earns its place only by stating a non-obvious why - an invariant, a workaround, a constraint not " +
-		"visible from the code - and it gets one line. Delete the ones that restate the code, condense the " +
-		"rest to a single line each, and resend. Nothing else about the edit needs to change."
-	);
+// an odd count of a triple quote on one line leaves a string open
+const openTriple = (text: string): string | undefined => {
+	const q = /"""|'''/.exec(text)?.[0];
+	return q && text.split(q).length % 2 === 0 ? q : undefined;
+};
+
+function kinds(lines: string[], syn: Syntax): Kind[] {
+	const out: Kind[] = [];
+	let closer: string | undefined;
+	let inside: Kind = "block";
+	for (const line of lines) {
+		const text = line.trim();
+		if (closer) {
+			out.push(inside);
+			const closes = inside === "str" ? text.split(closer).length % 2 === 0 : text.includes(closer);
+			if (closes) closer = undefined;
+			continue;
+		}
+		const open = syn.open.exec(text)?.[1];
+		if (open) {
+			const end = CLOSERS[open] ?? open;
+			if (!text.slice(open.length).includes(end)) {
+				closer = end;
+				inside = "block";
+				out.push("block");
+			} else {
+				out.push(text.endsWith(end) ? "inline" : "block");
+			}
+			continue;
+		}
+		if (syn.line.test(text)) {
+			out.push("line");
+			continue;
+		}
+		const triple = syn.py ? openTriple(text) : undefined;
+		if (triple) {
+			closer = triple;
+			inside = "str";
+		}
+		out.push(triple ? "str" : "code");
+	}
+	return out;
+}
+
+function readDisk(path: string): string | undefined {
+	try {
+		return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+	} catch {
+		return undefined;
+	}
+}
+
+function cellSource(disk: string | undefined, ti: Args): string {
+	if (!disk || ti.edit_mode === "insert") return "";
+	try {
+		const cells = (JSON.parse(disk) as { cells?: { id?: unknown; source?: unknown }[] }).cells ?? [];
+		const source = cells.find((c) => c.id === ti.cell_id)?.source;
+		return Array.isArray(source) ? source.join("") : str(source);
+	} catch {
+		return "";
+	}
+}
+
+type Rebuilt = { post: string; pre: string; edges: Set<number> };
+
+// the hook fires before the edit lands, so the post-edit text is rebuilt from the on-disk file
+function postEdit(ti: Args, path: string): Rebuilt | undefined {
+	const disk = readDisk(resolve(path));
+	const whole = str(ti.content) || str(ti.new_source);
+	if (whole) return { post: whole, pre: ti.content ? (disk ?? "") : cellSource(disk, ti), edges: new Set() };
+
+	const edits = (Array.isArray(ti.edits) ? ti.edits : [ti]) as Args[];
+	const pairs = edits
+		.map((e) => ({
+			old: str(e.oldText) || str(e.old_string),
+			neu: str(e.newText) || str(e.new_string),
+			all: e.replace_all === true,
+		}))
+		.filter((p) => p.old || p.neu);
+	if (!pairs.some((p) => p.neu)) return undefined;
+
+	if (disk !== undefined) {
+		let post = disk;
+		let ok = true;
+		for (const p of pairs) {
+			if (!p.old || !post.includes(p.old)) {
+				ok = false;
+				break;
+			}
+			post = p.all ? post.split(p.old).join(p.neu) : post.replace(p.old, () => p.neu);
+		}
+		if (ok) return { post, pre: disk, edges: new Set() };
+	}
+
+	// the neighbours of a bare fragment are unknown, so its first and last lines are never judged alone
+	const added = pairs.filter((p) => p.neu);
+	const edges = new Set<number>();
+	let at = 0;
+	for (const p of added) {
+		const count = p.neu.split("\n").length;
+		edges.add(at).add(at + count - 1);
+		at += count + 1;
+	}
+	return { post: added.map((p) => p.neu).join("\n\n"), pre: pairs.map((p) => p.old).join("\n\n"), edges };
+}
+
+// a quoted span may carry a literal dash, and an apostrophe inside a word opens none
+const QUOTED = /"[^"\n]*"|`[^`\n]*`|(?<!\w)'[^'\n]*'(?!\w)/g;
+const LONG_DASH = /[—―]|\s–\s/;
+const NARRATION = [
+	/(?<!\b(?:is|are|be|been|being)\s)\bused to (live|ship|keep)\b/i,
+	/\bpreviously lived\b/i,
+	/\b(it|this|that|\w+\(\))\s+previously returned\b/i,
+	/\b(uses|returns|calls|reads)\b.*\binstead of the (old|former)\b/i,
+	/\bnow (uses|returns|calls|reads)\b.*\binstead of\b/i,
+];
+
+function commentText(text: string, kind: Kind, syn: Syntax): string {
+	if (kind === "line") return text.replace(syn.line, "").trim();
+	return text
+		.replace(/^(?:[rRbBfFuU]{1,2})?(\{\/\*+|\/\*+|<!--|"""|'''|\*(?!\/))/, "")
+		.replace(/(\*+\/\}?|-->|"""|''')$/, "")
+		.trim();
+}
+
+function eolComment(text: string, syn: Syntax): string | undefined {
+	const masked = text.replace(QUOTED, (m) => "_".repeat(m.length));
+	const hit = syn.eol.exec(masked);
+	return hit ? text.slice(hit.index + hit[0].length).trim() : undefined;
+}
+
+const isCode = (k: Kind | undefined) => k === undefined || k === "code" || k === "str";
+
+function proseHits(ti: Args): string[] {
+	const path = str(ti.file_path) || str(ti.notebook_path) || str(ti.path);
+	if (!path || PROSE_SKIP.test(path)) return [];
+	const rec = postEdit(ti, path);
+	if (!rec) return [];
+
+	const syn = syntaxFor(path, rec.post);
+	const lines = rec.post.split("\n");
+	const kind = kinds(lines, syn);
+	const preLines = rec.pre.split("\n").map((l) => l.trim());
+	const before = new Set(preLines);
+	const beforeEol = new Set(preLines.map((l) => eolComment(l, syn)));
+	const hits: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const raw = lines[i].trim();
+		if (kind[i] === "str" || !raw || before.has(raw)) continue;
+		let text: string;
+		let oneLine: boolean;
+		if (kind[i] === "code") {
+			const eol = eolComment(raw, syn);
+			if (eol === undefined || beforeEol.has(eol)) continue;
+			text = eol;
+			oneLine = true;
+		} else {
+			text = commentText(raw, kind[i], syn);
+			const alone = !rec.edges.has(i) && isCode(kind[i - 1]) && isCode(kind[i + 1]);
+			oneLine = kind[i] === "inline" || (kind[i] === "line" && alone);
+		}
+		const hit = (rule: string, fix: string) => hits.push(`${quote(raw)} (${rule}): ${fix}`);
+
+		const bare = text.replace(QUOTED, "");
+		if (LONG_DASH.test(bare)) hit("long-dash", 'use " - " instead of the dash');
+		if (oneLine && text.endsWith(".") && !text.endsWith("..")) hit("trailing-period", 'drop the trailing "."');
+		if (!text.includes("@deprecated") && NARRATION.some((re) => re.test(bare))) {
+			hit("narration", "state the why instead of the history");
+		}
+	}
+	return hits;
+}
+
+export function check(toolInput: Args): Verdict | undefined {
+	if (process.env.COMMENT_GUARD_OFF === "1") return undefined;
+	const added = addedLines(toolInput);
+	const density = verdict(added.lines, added.wholeFile);
+	const prose = proseHits(toolInput);
+	return density || prose.length > 0 ? { density, prose } : undefined;
+}
+
+export function denialReason({ density, prose }: Verdict): string {
+	const parts: string[] = [];
+	if (density) {
+		parts.push(
+			`Comment guard: this edit was rejected because ${density}. Per the # Comments rules, a comment ` +
+				"earns its place only by stating a non-obvious why - an invariant, a workaround, a constraint not " +
+				"visible from the code - and it gets one line. Delete the ones that restate the code, condense the " +
+				"rest to a single line each, and resend. Nothing else about the edit needs to change.",
+		);
+	}
+	if (prose.length > 0) {
+		const shown = prose.slice(0, 8).map((h) => `- ${h}`);
+		if (prose.length > 8) shown.push(`- and ${prose.length - 8} more`);
+		const lead = density ? "Also, the" : "Comment guard: this edit was rejected because the";
+		parts.push(
+			`${lead} comments it adds break the # Comments style rules:\n${shown.join("\n")}\n` +
+				`Apply each fix and resend.${density ? "" : " Nothing else about the edit needs to change."}`,
+		);
+	}
+	return parts.join("\n\n");
 }
 
 if (import.meta.main) {
-	let reason: string | undefined;
+	let reason: Verdict | undefined;
 	try {
 		const payload = JSON.parse(await Bun.stdin.text()) as Args;
 		reason = check((payload.tool_input ?? payload) as Args);

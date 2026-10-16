@@ -34,6 +34,8 @@ a smaller function.
   XML-doc essays on self-explanatory declarations.
 - Never comment the change itself ("now uses X instead of Y") - git holds that.
 - When editing existing code, do not add comments to lines you did not change.
+- The guard also rejects, in added comments: a long dash, a trailing `.` on a
+  one-line comment, and change narration ("used to live in", "now uses X instead of Y")
 - This is enforced, not just asked: Claude Code with the
   claude/hooks/comment-guard.ts PreToolUse hook, pi with the
   pi/extensions/comment-guard.ts extension, both heuristics. A rejected
