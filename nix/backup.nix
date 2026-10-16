@@ -16,9 +16,10 @@ let
       pw=${home}/.config/restic/password
       rm -rf "$work"
       mkdir -p "$work"
-      restic -r "$work/repo" init --from-repo "$dir/restic" \
+      # the fresh repo gets a new id every run, so a cache for it is never reused
+      restic --no-cache -r "$work/repo" init --from-repo "$dir/restic" \
         --from-password-file "$pw" --password-file "$pw" --copy-chunker-params
-      restic -r "$work/repo" copy --from-repo "$dir/restic" \
+      restic --no-cache -r "$work/repo" copy --from-repo "$dir/restic" \
         --from-password-file "$pw" --password-file "$pw" --retry-lock 1h latest
       if [ -f "$dir/wslconfig" ]; then cp "$dir/wslconfig" "$work/wslconfig"; else touch "$work/wslconfig"; fi
       tar -cf "$dir/wsl-backup.tar.part" -C "$work" wslconfig repo
@@ -41,13 +42,15 @@ in
     restic-backups-local.Service.SuccessExitStatus = "3";
     # caps page cache too, which WSL otherwise keeps pinned on the Windows side
     restic-backups-local.Service.MemoryHigh = "2G";
+    # the module sets %C, which for a user unit is the bare ~/.cache; %C/restic is where manual runs cache too
+    restic-backups-local.Service.Environment = pkgs.lib.mkAfter [ "RESTIC_CACHE_DIR=%C/restic" ];
     restic-check-local = {
       Unit.Description = "Verify the restic repository";
       # timers that fire together on boot queue both, and a backup cannot wait out check's exclusive lock
       Unit.After = [ "restic-backups-local.service" ];
       Service = {
         Type = "oneshot";
-        Environment = [ "RESTIC_CACHE_DIR=%C" ];
+        Environment = [ "RESTIC_CACHE_DIR=%C/restic" ];
         ExecStart = "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${home}/.config/restic/password --retry-lock 1h check";
         MemoryHigh = "2G";
       };
