@@ -79,6 +79,10 @@ if [ -f "$substituter" ]; then
   }
 fi
 
+# each nix client reads it on startup, so unlike the daemon settings it needs no restart and stays out of changed
+printf 'warn-large-path-threshold = 2G\n' > /etc/nix/client.conf
+grep -qxF '!include client.conf' /etc/nix/nix.conf || echo '!include client.conf' >> /etc/nix/nix.conf
+
 # json-file, the default, never rotates container logs
 # the runner's cgroup_parent covers only CI jobs, this moves compose containers into background.slice too
 put /etc/docker/daemon.json <<'EOF'
@@ -100,6 +104,9 @@ systemctl daemon-reload
 systemctl enable -q zram-swap.service
 # on a sparse ext4.vhdx a trim hands freed blocks back to Windows, catching what the discard mount misses
 systemctl enable -q --now fstrim.timer
+# the Arch WSL image masks it to spare WSLg's /tmp/.X11-unix, but guiApplications=false and /tmp sits on the vhdx
+systemctl unmask -q systemd-tmpfiles-clean.service
+systemctl start systemd-tmpfiles-clean.timer
 # a restart pulls swapped pages back into RAM or kills running builds, so only on a change
 touched zram-swap && systemctl restart zram-swap.service
 touched -e /etc/nix/ -e nix-daemon -e background.slice && systemctl restart nix-daemon.service
