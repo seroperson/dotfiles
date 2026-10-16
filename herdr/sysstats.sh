@@ -95,5 +95,4 @@ phase_segment() {
   printf '%s %s%s' "$label" "$glyph" "$(fmt_minutes "$(until_flip "$peak")")"
 }
 
-printf 'CPU %s %d%%  MEM %s %d%%  %s  %s' "$cpu_i" "$cpu" "$mem_i" "$mem" \
-  "$(phase_segment DS ds_peak)" "$(phase_segment GLM glm_peak)"
+printf '%s  %s' "$(phase_segment DS ds_peak)" "$(phase_segment GLM glm_peak)"
