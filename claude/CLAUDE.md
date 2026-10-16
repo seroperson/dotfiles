@@ -68,6 +68,17 @@ a smaller function.
 - Claude Code only: `run_in_background` on the Bash tool, then its task
   notification, or `TaskOutput` with `block: true`.
 
+# Nix
+
+- Never load a repo as a path-type flake: `builtins.getFlake (toString ./.)`,
+  `getFlake "/abs/path"` or a `path:` ref. Nix copies the whole directory into
+  the store, ignored files, worktrees and .git included, on every change. Use
+  `.` or `git+file://$PWD`, `--inputs-from .`, or read nixpkgs from flake.lock
+  with `builtins.fetchTree`
+- Rejected in both agents: Claude Code with its PreToolUse hook on Bash, Write
+  and Edit, pi with the pi/extensions/no-path-flake.ts extension. Both run
+  `claude/hooks/no-path-flake.sh`, so the pattern lives in that one file
+
 # Browser work (Claude Code only)
 
 - Never use the `screenshot` or `zoom` actions of `computer` - they are the only
