@@ -59,6 +59,9 @@ in
     nix-store-optimise = mkTimer "Monthly nix store deduplication" "monthly";
   };
 
+  # bun has no prune subcommand for its runtime transpiler cache, `bun pm cache rm` only empties the install cache
+  systemd.user.tmpfiles.rules = pkgs.lib.optionals pkgs.stdenv.isLinux [ "e %C/bun/@t@ - - - 30d" ];
+
   # sweeps that rm -rf stay manual: `just sweep-builds`
   home.file.".local/share/bin/sweep-builds" = pkgs.lib.mkIf pkgs.stdenv.isLinux {
     text = ''
