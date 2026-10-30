@@ -38,6 +38,12 @@ backup-list:
 wsl-system:
     sudo bash windows/wsl-system.sh
 
+# punch freed blocks out of the sparse vhdx to the Windows host (shows D: free before/after)
+release-space:
+    @echo "D: free before: $(df -BG --output=avail /mnt/d | tail -1)"
+    sudo fstrim -av
+    @echo "D: free after:  $(df -BG --output=avail /mnt/d | tail -1)"
+
 # delete stale node_modules and target dirs under ~/Development
 sweep-builds:
     sweep-builds
