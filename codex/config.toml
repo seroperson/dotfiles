@@ -3,6 +3,14 @@
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
 
+# god and interactive default: near-Astra at a fifth of the price, astra stays out
+model = "gpt-6.1-sol"
+# Sol's full window instead of the 500k Codex default, with the same 400k
+# auto-compact point as Claude Code's CLAUDE_CODE_AUTO_COMPACT_WINDOW
+model_context_window = 1050000
+model_auto_compact_token_limit = 400000
+model_reasoning_effort = "high"
+
 # same server as the vibe-annotations entry in claude/mcp-browser.json; codex
 # takes streamable HTTP servers as a bare url, stdio ones as command + args.
 # chrome-devtools stays opt-in through the browser profile, the same per-launch
@@ -15,3 +23,47 @@ hooks = true
 
 [projects."/home/seroperson/.dotfiles"]
 trust_level = "trusted"
+
+[projects."/home/seroperson/Development/pekingese/pekingese-showdown"]
+trust_level = "trusted"
+
+[tui]
+# pinned from /statusline: model, plan window, cwd, context used, weekly window
+status_line = ["model-with-reasoning", "five-hour-limit", "current-dir", "context-used", "weekly-limit"]
+screen_reader_detection_done = true
+status_line_use_colors = true
+
+[tui.model_availability_nux]
+"gpt-6.1-sol" = 4
+
+[hooks.state]
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:f875c997532f3fd1f08ae1dfb8d4611ab76af212dacadee0204b965ce36e8224"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:1"]
+trusted_hash = "sha256:8401962d6daae29cfcb2adb4e9171089890252cff0e457c27b486a89950d879f"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:2"]
+trusted_hash = "sha256:1aadfc4004c271aacb952cda8981e416454b326d884826ada9efb5ad0600da30"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:3"]
+trusted_hash = "sha256:49dc291779d158583615644d9af676582be89094a8cb77d02480277935241980"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:4"]
+trusted_hash = "sha256:26a7fe2a2b109bd1f334555393e141dbf3b1eeeffc8fad74821ef8d94a13bfdc"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:1:0"]
+trusted_hash = "sha256:5aa48612a02669e6fe075a2b2cc7125249d4f500ff432f429f9164063a3d48a7"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:post_tool_use:0:0"]
+trusted_hash = "sha256:158531f587348a37a1bb4926883a4051be0db00fea9c5ca2a65759e192adfd6d"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:session_start:0:0"]
+trusted_hash = "sha256:cde8987e33601f21cf8cb751c99ba9cc416abb7bd7c9ac41382b162112384297"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:stop:0:0"]
+trusted_hash = "sha256:9d0604e2d96c8d930f40229b4e686889659ab462995cc719f08e01334e38ba06"
+
+[hooks.state."/home/seroperson/.dotfiles/.codex/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:be6c6fcb2978ea348dd05101efed0afcf00efcbfb5d7e78949108142c875a77d"
