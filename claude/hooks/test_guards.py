@@ -155,6 +155,15 @@ class RegistrationTests(unittest.TestCase):
             stub.mkdir(parents=True)
             env = {**os.environ, "HOME": str(home)}
             approve = dict(verdict, permissionDecision="approve")
+            flat = {"permissionDecision": "allow",
+                    "permissionDecisionReason": "RTK auto-rewrite",
+                    "updatedInput": {"command": "rtk git status --short"}}
+            expected_flat = {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "permissionDecisionReason": "RTK auto-rewrite",
+                "updatedInput": flat["updatedInput"],
+            }}
             for body, expected in [
                 (f"#!/bin/sh\nprintf '%s' '{json.dumps(verdict)}'\n", verdict),
                 ("#!/bin/sh\nexit 0\n", None),
@@ -162,6 +171,9 @@ class RegistrationTests(unittest.TestCase):
                 # a legacy top-level decision beside a valid nested verdict is
                 # ignored by parse_pre_tool_use, so passthrough stays correct
                 (f"#!/bin/sh\nprintf '%s' '{json.dumps(approve)}'\n", approve),
+                # nixpkgs rtk emits this flat shape for some payloads; codex
+                # rejects it as invalid JSON, so it must arrive rewrapped
+                (f"#!/bin/sh\nprintf '%s' '{json.dumps(flat)}'\n", expected_flat),
             ]:
                 with self.subTest(want=bool(expected)):
                     stub.joinpath("rtk").write_text(body)

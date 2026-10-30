@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# rtk emits the codex-native verdict (hookSpecificOutput with
-# permissionDecision:allow + updatedInput - the one rewrite shape
-# parse_pre_tool_use accepts). Codex rejects malformed stdout with a
-# "Hook failed - invalid JSON" banner, so anything rtk emits that is not
-# that verdict is dropped here: silence means allow.
+# codex 0.165 only accepts rewrites as hookSpecificOutput{hookEventName,
+# permissionDecision:allow, updatedInput}; nixpkgs rtk 1.1.0 emits that shape
+# for some payloads and a flat top-level shape for others, which codex rejects
+# with a "Hook failed - invalid JSON" banner. Flat verdicts are rewrapped into
+# the nested one here; anything else rtk emits is dropped: silence means allow.
 set -uo pipefail
 
 RTK="$HOME/.nix-profile/bin/rtk"
@@ -24,4 +24,12 @@ if not isinstance(data, dict):
 nested = data.get("hookSpecificOutput")
 if isinstance(nested, dict) and nested.get("hookEventName") == "PreToolUse":
     sys.stdout.write(raw)
+    sys.exit(0)
+if data.get("permissionDecision") == "allow" and isinstance(data.get("updatedInput"), dict):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": data.get("permissionDecisionReason") or "RTK auto-rewrite",
+        "updatedInput": data["updatedInput"],
+    }}))
 '
