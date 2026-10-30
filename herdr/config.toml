@@ -26,7 +26,7 @@ agent_panel_sort = "spaces"
 tab_bar_right = [{ type = "command", command = "~/.config/herdr/sysstats.sh", interval_seconds = 5, timeout_seconds = 2 }]
 tab_bar_right_separator = " · "
 
-# Claude and opencode name their own sessions and publish it as the terminal
+# Claude and omp name their own sessions and publish it as the terminal
 # title; pi and zcode publish none, so their hooks derive one from the first
 # prompt. Either way there is a label worth showing instead of the tab number,
 # and all of them are near-black by default
@@ -51,7 +51,7 @@ rows = [
   # agent-mark (herdr/agent-mark): one token per color since fg is fixed per
   # cell; at most one is set, the rest render as nothing
   # pane: the title the per-agent rename hooks report (claude/hooks/herdr-tab-name.sh,
-  # opencode plugin, pi extensions/herdr-tab-name.ts) - worktree, else session
+  # pi extensions/herdr-tab-name.ts) - worktree, else session
   # name, else the agent's own title. Not usagebar's $title, which glues
   # "Tab・Pane" labels together
   [

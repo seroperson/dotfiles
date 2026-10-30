@@ -295,16 +295,6 @@ claudexpr() {
     claudex --resume "$id"
 }
 
-# opencode equivalents. --auto is its --dangerously-skip-permissions: it
-# auto-approves anything not explicitly denied in opencode.jsonc
-ocds() {
-    opencode --auto --model deepseek/deepseek-v4-pro "$@"
-}
-
-ocz() {
-    opencode --auto --model zai-coding-plan/glm-5.3-flash "$@"
-}
-
 if is_command_present bat; then
     alias cat="bat --decorations never"
 fi

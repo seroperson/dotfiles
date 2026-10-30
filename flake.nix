@@ -67,9 +67,14 @@
       url = "github:poisonstefani-dev/threads-mcp/fc21f137e8b2c660b0acbbc901be6d101ed958c4";
       flake = false;
     };
+    # can1357's pi fork (binary `omp`); pinned to a release tag like herdr so
+    # bumps stay explicit - its own HM module owns ~/.omp/agent/config.yml
+    omp = {
+      url = "github:can1357/oh-my-pi/v18.12.6";
+    };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, hermes-agent, xmcp, threads-mcp, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, hermes-agent, xmcp, threads-mcp, omp, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
@@ -88,6 +93,7 @@
             agfSrc = agf;
             dcgSrc = dcg;
             hermesAgent = hermes-agent;
+            inherit omp;
             xmcpSrc = xmcp;
             threadsMcpSrc = threads-mcp;
             # platform package filters, used inline in home.nix as

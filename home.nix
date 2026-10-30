@@ -23,7 +23,7 @@ let
     then "${pkgs.unstable.pinentry_mac}/bin/pinentry-mac"
     else "${pkgs.unstable.pinentry-curses}/bin/pinentry-curses";
 
-  # unified session picker for CC/pi/Codex/etc sessions; built from the pinned
+  # unified session picker for CC/pi/omp/etc sessions; built from the pinned
   # source flake input, reusing its Cargo.lock so no hash pinning is needed
   agf = pkgs.unstable.rustPlatform.buildRustPackage {
     pname = "agf";
@@ -49,6 +49,7 @@ in
     ./nix/maintenance.nix
     ./nix/guard.nix
     ./nix/hermes.nix
+    ./nix/omp.nix
     ./nix/wsl.nix
   ]
   # private/ is a gitignored nested repo the flake copy never has, so --impure reads it in place
@@ -82,13 +83,13 @@ in
     moor # Rust pager
     nix-search-cli # Use search.nixos.org directly from CLI
     pkgs.claude-code
-    llmAgents.opencode # AI coding agent for the terminal
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
     # from llm-agents rather than nixpkgs-unstable: the input bumps daily so
     # codex tracks releases within days, while unstable sat releases behind.
     # The price is a long local rust build - the input has no binary cache
     # reachable as a non-trusted user
     llmAgents.codex # OpenAI coding agent CLI
+    # opencode is gone; omp rides in through programs.omp below
     herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
@@ -241,6 +242,14 @@ in
   home.file.".pi/agent/settings.json" = {
     source = fileReference ./pi/settings.json;
   };
+
+  # omp auto-discovers user extensions from its agent dir; same sources as pi,
+  # loaded through omp's pi-compat layer where per-file failures are isolated,
+  # so a pi-only extension degrades to a no-op instead of blocking startup
+  home.file.".omp/agent/extensions" = {
+    source = fileReference ./pi/extensions;
+    recursive = true;
+  };
   # glm-5.3-flash is live on z.ai but not yet in pi's bundled catalog; this it
   # into the built-in zai provider, which keeps its baseUrl and auth
   home.file.".pi/agent/models.json" = {
@@ -323,7 +332,7 @@ in
   };
   # codex has no config key for extra skill roots, so the whole directory is
   # linked rather than one entry per skill - that way hand-written skills placed
-  # next to the upstream ones reach codex too, as they already do pi and zcode
+  # next to the upstream ones reach codex too, as they already do pi and omp
   home.file.".codex/skills".source =
     config.lib.file.mkOutOfStoreSymlink
       "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills";
@@ -385,35 +394,6 @@ in
     "gh/config.yml" = {
       source = fileReference ./gh/config.yml;
     };
-    # single files, not the whole dir: opencode keeps auth and state alongside them
-    "opencode/opencode.jsonc" = {
-      source = fileReference ./opencode/opencode.jsonc;
-    };
-    # generated rather than symlinked so the plugin's store path can be
-    # interpolated; opencode ignores an npm spec here however it is installed,
-    # so the path is the only thing that works. Theme matches
-    # pi/pi-starship.toml
-    "opencode/tui.json".text = builtins.toJSON {
-      "$schema" = "https://opencode.ai/tui.json";
-      theme = "catppuccin";
-      # ctrl+t is the herdr prefix (herdr/config.toml), so opencode never
-      # receives it; <leader>v is free (leader is ctrl+x)
-      keybinds.variant_cycle = "<leader>v";
-      # same story with ctrl+p, taken by herdr's previous_agent (herdr/config.toml)
-      keybinds.command_list = "<leader>p";
-      plugin = [
-        # relative to this file, so it resolves the same on darwin
-        "./plugins/quota-status.js"
-        "./plugins/herdr-tab-name.js"
-      ];
-    };
-    # symlinked, not generated, so edits are live without a switch
-    "opencode/plugins/quota-status.js" = {
-      source = fileReference ./opencode/plugins/quota-status.js;
-    };
-    "opencode/plugins/herdr-tab-name.js" = {
-      source = fileReference ./opencode/plugins/herdr-tab-name.js;
-    };
     # single file, not the whole dir: herdr keeps its socket in ~/.config/herdr
     "herdr/config.toml" = {
       source = fileReference ./herdr/config.toml;
@@ -421,6 +401,11 @@ in
     # one-shot stats line for the [ui] tab_bar_right entry in herdr/config.toml
     "herdr/sysstats.sh" = {
       source = fileReference ./herdr/sysstats.sh;
+    };
+    # herdr's omp agent-state integration, vendored from the herdr binary for
+    # nix/omp.nix to load as an explicit omp extension
+    "herdr/omp-agent-state.ts" = {
+      source = fileReference ./herdr/omp-agent-state.ts;
     };
     # prefix+z launcher, bound under [[keys.command]] in herdr/config.toml
     "herdr/new-zcode-tab.sh" = {

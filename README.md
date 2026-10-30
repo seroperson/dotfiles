@@ -162,8 +162,9 @@ nix-repl> builtins.attrNames homeConfigurations.seroperson
 
 ## 🧠 Agent skills
 
-Claude Code, `pi`, `zcode`, `codex` and `hermes` share one skill set through
-`~/.claude/skills`, a plain directory for hand-written skills.
+Claude Code, `pi`, `omp`, `zcode`, `codex` and `hermes` share one skill set through
+`~/.claude/skills`, a plain directory for hand-written skills (`omp` reaches it
+through its `claude` discovery provider, enabled in `nix/omp.nix`).
 
 ## 🩹 Local patches
 
