@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.nix-profile/bin/rtk hook claude",
+            "command": "/home/seroperson/.claude/hooks/rtk-codex-hook.sh",
             "timeout": 10
           },
           {
@@ -62,6 +62,17 @@
     "SessionStart": [
       {
         "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash '/home/seroperson/.codex/herdr-agent-state.sh' session",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
         "hooks": [
           {
             "type": "command",

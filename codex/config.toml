@@ -39,7 +39,7 @@ status_line_use_colors = true
 [hooks.state]
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:0"]
-trusted_hash = "sha256:dd72f3f9a252adcdce0a4e0fba829572291b95ff765da0dad4f6d036f343bab9"
+trusted_hash = "sha256:1cb061a0a2f580637f7c9f2d6a48665671ff247b3ad8ffc27cde479f5f752455"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:1"]
 trusted_hash = "sha256:8401962d6daae29cfcb2adb4e9171089890252cff0e457c27b486a89950d879f"
@@ -54,7 +54,7 @@ trusted_hash = "sha256:49dc291779d158583615644d9af676582be89094a8cb77d0248027793
 trusted_hash = "sha256:26a7fe2a2b109bd1f334555393e141dbf3b1eeeffc8fad74821ef8d94a13bfdc"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:1:0"]
-trusted_hash = "sha256:5aa48612a02669e6fe075a2b2cc7125249d4f500ff432f429f9164063a3d48a7"
+trusted_hash = "sha256:ca8130d94ba9b2ac1648b86857bd25cc9005d7cb6bafc9f479f4caee0a30a0a7"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:post_tool_use:0:0"]
 trusted_hash = "sha256:158531f587348a37a1bb4926883a4051be0db00fea9c5ca2a65759e192adfd6d"
@@ -67,3 +67,9 @@ trusted_hash = "sha256:9d0604e2d96c8d930f40229b4e686889659ab462995cc719f08e01334
 
 [hooks.state."/home/seroperson/.dotfiles/.codex/hooks.json:pre_tool_use:0:0"]
 trusted_hash = "sha256:be6c6fcb2978ea348dd05101efed0afcf00efcbfb5d7e78949108142c875a77d"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:5"]
+trusted_hash = "sha256:59816061f33c696c0a4ea6ae7932fa5982d20b36cbabb8713f381cb581c81f14"
+
+[hooks.state."/home/seroperson/.codex/hooks.json:user_prompt_submit:0:0"]
+trusted_hash = "sha256:5e63fba627091ee5eed513a842ff60ee7e98450a1695f536db57975d8ee92371"
