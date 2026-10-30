@@ -96,7 +96,9 @@ if [ -z "$title" ] && [ -n "${1:-}" ]; then
   # explicit title, for agents that publish no terminal title of their own
   # (zcode/hooks/herdr.sh derives one from the session's first prompt)
   title=$1
-elif [ -z "$title" ]; then
+elif [ -z "$title" ] && [ "$agent" != codex ]; then
+  # codex is excluded: its titles churn per turn and a reused pane inherits
+  # the dead session's title, so codex labels come only from worktree or sqlite
   # herdr only strips the ✳ prefix, so the ◐/◑ spinner glyphs still come through
   title=$(printf '%s' "$pane" | jq -r '(.result.pane.terminal_title_stripped // empty) | sub("^[^[:alnum:]]+"; "")')
   # Claude's title before it has named the session, which would claim the tab for good

@@ -151,8 +151,8 @@ in
 
         skills.external_dirs = [
           "~/.claude/skills"
-          # project skills load only from .hermes/.agents dirs, and the gateway never runs in the repo
-          "~/Development/pekingese/pekingese-showdown/.claude/skills"
+          # project skills load only from external dirs, and the gateway never runs in the repo
+          "~/Development/pekingese/pekingese-showdown/.agents/skills"
         ];
 
         # no prompts, like the other agents here: dcg guards shell calls, and

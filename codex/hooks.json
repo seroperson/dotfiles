@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "rtk hook codex",
+            "command": "/home/seroperson/.nix-profile/bin/rtk hook claude",
             "timeout": 10
           },
           {
@@ -28,6 +28,11 @@
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/atuin-hook.sh codex",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/bg-chain-guard.sh",
+            "timeout": 10
           }
         ]
       },
@@ -36,8 +41,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
-            "timeout": 10
+            "command": "python3 /home/seroperson/.claude/hooks/codex-edit-guard.py",
+            "timeout": 20
           }
         ]
       }

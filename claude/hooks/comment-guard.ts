@@ -39,7 +39,12 @@ function addedLines(ti: Args): { lines: string[]; wholeFile: boolean } {
 	if (!path || SKIP.test(path)) return { lines: [], wholeFile: false };
 
 	const whole = str(ti.content) || str(ti.new_source);
-	if (whole) return { lines: whole.split("\n"), wholeFile: true };
+	if (whole) {
+		const source = str(ti.source_path);
+		if (!source) return { lines: whole.split("\n"), wholeFile: true };
+		const before = new Set((readDisk(resolve(source)) ?? "").split("\n").map((l) => l.trim()));
+		return { lines: whole.split("\n").filter((l) => !before.has(l.trim())), wholeFile: false };
+	}
 
 	const edits = Array.isArray(ti.edits) ? (ti.edits as Args[]) : [ti];
 	const out: string[] = [];
@@ -265,7 +270,7 @@ type Rebuilt = { post: string; pre: string; edges: Set<number> };
 
 // the hook fires before the edit lands, so the post-edit text is rebuilt from the on-disk file
 function postEdit(ti: Args, path: string): Rebuilt | undefined {
-	const disk = readDisk(resolve(path));
+	const disk = readDisk(resolve(str(ti.source_path) || path));
 	const whole = str(ti.content) || str(ti.new_source);
 	if (whole) return { post: whole, pre: ti.content ? (disk ?? "") : cellSource(disk, ti), edges: new Set() };
 

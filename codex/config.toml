@@ -39,7 +39,7 @@ status_line_use_colors = true
 [hooks.state]
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:0"]
-trusted_hash = "sha256:f875c997532f3fd1f08ae1dfb8d4611ab76af212dacadee0204b965ce36e8224"
+trusted_hash = "sha256:dd72f3f9a252adcdce0a4e0fba829572291b95ff765da0dad4f6d036f343bab9"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:1"]
 trusted_hash = "sha256:8401962d6daae29cfcb2adb4e9171089890252cff0e457c27b486a89950d879f"

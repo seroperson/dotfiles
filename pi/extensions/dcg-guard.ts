@@ -1,31 +1,25 @@
 import { execFile } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 10000;
+const GUARD = join(homedir(), ".claude", "hooks", "dcg-guard.sh");
 
 type Verdict = { allow: boolean; reason: string };
 
-// `dcg hook` rather than bare `dcg`: the latter rewrites claude/settings.json
-// to a store path a later nix GC breaks. --batch because every other mode
-// signals allow by printing nothing, which a crash also does
-// Unlike comment-guard.ts this fails closed - no verdict means block
 function ask(command: string): Promise<Verdict> {
 	return new Promise((done) => {
-		const child = execFile("dcg", ["hook", "--batch"], { timeout: TIMEOUT_MS }, (error, stdout) => {
-			// deny exits non-zero, so stdout is parsed before error is consulted
-			let decision: string | undefined;
-			let rule: string | undefined;
+		const child = execFile(GUARD, { timeout: TIMEOUT_MS }, (error, stdout) => {
+			if (!error && !stdout.trim()) return done({ allow: true, reason: "" });
 			try {
-				const out = JSON.parse(stdout) as { decision?: string; rule_id?: string };
-				decision = out.decision;
-				rule = out.rule_id;
-			} catch {
-				// fall through to the no-verdict branch below
-			}
-			if (decision === "allow") return done({ allow: true, reason: "" });
-			if (decision === "deny") {
-				return done({ allow: false, reason: `blocked by ${rule ?? "dcg"} - run 'dcg explain'` });
-			}
+				const out = JSON.parse(stdout) as {
+					hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+				};
+				if (out.hookSpecificOutput?.permissionDecision === "deny") {
+					return done({ allow: false, reason: out.hookSpecificOutput.permissionDecisionReason ?? "dcg blocked the command" });
+				}
+			} catch {}
 			done({
 				allow: false,
 				reason: `dcg gave no usable verdict${error ? `: ${error.message}` : ""}`,
