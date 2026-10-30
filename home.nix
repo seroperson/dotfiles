@@ -197,6 +197,29 @@ in
   home.file.".claude/agents" = {
     source = fileReference ./claude/agents;
   };
+  # the god orchestrator; ~/.claude/skills itself stays machine-local, and pi
+  # and omp read the same dir
+  home.file.".claude/skills/god" = {
+    source = fileReference ./claude/skills/god;
+  };
+  # through the linked skill dir, so the scripts find their sibling .md files
+  # even when useSymlinks is off and fileReference copies single files. One
+  # launcher, four names: the script reads its own basename to pick the agent
+  home.file.".local/share/bin/claude-god" = {
+    source = config.lib.file.mkOutOfStoreSymlink "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills/god/god";
+  };
+  home.file.".local/share/bin/pi-god" = {
+    source = config.lib.file.mkOutOfStoreSymlink "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills/god/god";
+  };
+  home.file.".local/share/bin/omp-god" = {
+    source = config.lib.file.mkOutOfStoreSymlink "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills/god/god";
+  };
+  home.file.".local/share/bin/codex-god" = {
+    source = config.lib.file.mkOutOfStoreSymlink "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills/god/god";
+  };
+  home.file.".local/share/bin/herd" = {
+    source = config.lib.file.mkOutOfStoreSymlink "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills/god/herd";
+  };
   home.file.".claude/statusline.py" = {
     source = fileReference ./claude/statusline.py;
   };

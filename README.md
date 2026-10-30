@@ -166,6 +166,23 @@ Claude Code, `pi`, `omp`, `zcode`, `codex` and `hermes` share one skill set thro
 `~/.claude/skills`, a plain directory for hand-written skills (`omp` reaches it
 through its `claude` discovery provider, enabled in `nix/omp.nix`).
 
+### God orchestrator
+
+`claude/skills/god` turns one Claude Code session into an orchestrator that
+spawns and steers `claude`, `pi`, `omp` and `codex` workers as ordinary `herdr`
+tabs, so any worker can also be driven by hand.
+
+- `claude-god` in a herdr pane inside a project (or `prefix+ctrl+g`) starts it on
+  Opus; `pi-god`, `omp-god` and `codex-god` start the same orchestrator on those
+  agents. `--resume` reopens that project's god, `/god` promotes a running Claude
+  Code session
+- `routing.md` is the routing policy - profiles, task rules and limits - read
+  live on every spawn, `herd routing --check` validates an edit
+- `projects.md` and `environment.md` are what the god always knows; add a card
+  when a new project becomes a regular
+- `herd` is the god's CLI over herdr (`herd status` works from any shell),
+  state lives in `~/.local/state/god/<repo>/`; self-check with `herd --test`
+
 ## 🩹 Local patches
 
 Some installed tools patch themselves outside of `home-manager`'s control:

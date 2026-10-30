@@ -106,6 +106,11 @@
           {
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/no-path-flake.sh"
+          },
+          {
+            "type": "command",
+            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd edit-guard || true",
+            "timeout": 10
           }
         ]
       },
@@ -138,6 +143,16 @@
             "type": "command",
             "command": "python3 /home/seroperson/.claude/hooks/compact-restore.py",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(resume|compact)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd session-hook || true",
+            "timeout": 20
           }
         ]
       }

@@ -147,6 +147,13 @@ type = "shell"
 command = "~/.config/herdr/new-zcode-tab.sh"
 description = "New tab running zcode"
 
+# god orchestrator (claude/skills/god) in a new tab; prefix+g stays herdr's goto
+[[keys.command]]
+key = "prefix+ctrl+g"
+type = "shell"
+command = "claude-god --tab"
+description = "New tab running the god orchestrator"
+
 # sidebar clicks can't be bound, so click the agent to focus it, then copy.
 # WSL-only: clip.exe is not on PATH here
 [[keys.command]]

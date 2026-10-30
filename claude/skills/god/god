@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Start a god orchestrator in this herdr pane. The invocation name picks the agent:
+# claude-god, pi-god, omp-god or codex-god [--tab] [--resume] [agent args...]
+#
+# --tab opens a new tab in the focused pane's cwd first (prefix+ctrl+g runs claude-god).
+# --resume reopens this project's god session by name on claude, or opens the agent's
+# own picker on the others. GOD_MODEL / GOD_EFFORT override the model and effort.
+
+set -euo pipefail
+
+dir=$(dirname "$(readlink -f "$0")")
+herd="$dir/herd"
+kind=$(basename "$0")
+
+case $kind in
+  claude-god) agent=claude ;;
+  pi-god) agent=pi ;;
+  omp-god) agent=omp ;;
+  codex-god) agent=codex ;;
+  *)
+    echo "god: invoke as claude-god, pi-god, omp-god or codex-god" >&2
+    exit 1
+    ;;
+esac
+
+if [ "${1:-}" = "--tab" ]; then
+  shift
+  cwd=$(herdr pane current | jq -r '(.result.pane.foreground_cwd // .result.pane.cwd) // empty')
+  pane=$(herdr tab create ${cwd:+--cwd "$cwd"} --label god --focus | jq -r '.result.root_pane.pane_id')
+  # typing before zsh's line editor is up can lose the command, so wait for the prompt to draw
+  herdr pane wait-output "$pane" --regex '\S' --source visible --timeout 10000 >/dev/null || true
+  herdr pane run "$pane" "$kind$(printf ' %q' "$@")" >/dev/null
+  exit 0
+fi
+
+if [ "${HERDR_ENV:-}" != 1 ]; then
+  echo "$kind: run inside a herdr pane (or from a key binding: $kind --tab)" >&2
+  exit 1
+fi
+if [ -n "${HERD_WORKER:-}" ]; then
+  echo "$kind: this pane is worker $HERD_WORKER" >&2
+  exit 1
+fi
+
+GOD_ROOT=$("$herd" root)
+export GOD_ROOT GOD_LAUNCHED=1
+"$herd" routing --check >/dev/null
+
+if [ "${1:-}" = "--resume" ] && [ $# -eq 1 ] && [ "$agent" = claude ]; then
+  # claude suffixes a taken -n name, so the registered session id is the reliable handle;
+  # the other agents take the bare --resume and open their own picker
+  session=$("$herd" root --session)
+  set -- --resume "${session:-god-$(basename "$GOD_ROOT" | sed 's/^\.//')}"
+fi
+
+# claude, pi and omp take the doctrine as a system prompt; codex has no such
+# flag, so its kickoff message carries it
+case $agent in
+  codex) doctrine=() ;;
+  *) doctrine=(--append-system-prompt "$("$herd" prompt)") ;;
+esac
+
+# `--` keeps a variadic option passed through (--add-dir a b) from swallowing the kickoff
+kickoff=('Run `herd init`, give me a short summary of the fleet, then wait for my instructions.')
+for arg in "$@"; do
+  case $arg in -r | --resume | -c | --continue) kickoff=() ;; esac
+done
+if [ "$agent" = codex ] && [ ${#kickoff[@]} -gt 0 ]; then
+  # codex takes one positional prompt, so doctrine and kickoff ride in it together
+  kickoff=("$(printf '%s\n\n%s' "$("$herd" prompt)" "${kickoff[0]}")")
+fi
+
+case $agent in
+  claude) model=opus[1m] ;;
+  pi) model=zai/glm-5.3-flash ;;
+  omp) model=zai/glm-5.3-flash:high ;;
+  codex) model=gpt-6.1-sol ;;
+esac
+[ -n "${GOD_MODEL:-}" ] && model=$GOD_MODEL
+
+case $agent in
+  claude)
+    effort=()
+    [ -n "${GOD_EFFORT:-}" ] && effort=(--effort "$GOD_EFFORT")
+    # ${a[@]+...}: bash 3.2 (macOS /bin/bash) treats an empty array as unbound under set -u
+    exec claude --model "$model" ${effort[@]+"${effort[@]}"} -n "god-$(basename "$GOD_ROOT" | sed 's/^\.//')" \
+      ${doctrine[@]+"${doctrine[@]}"} "$@" ${kickoff[@]+"${kickoff[@]}"}
+    ;;
+  pi | omp)
+    exec "$agent" --model "$model" ${doctrine[@]+"${doctrine[@]}"} "$@" ${kickoff[@]+"${kickoff[@]}"}
+    ;;
+  codex)
+    cfg=()
+    [ -n "${GOD_EFFORT:-}" ] && cfg=(-c "model_reasoning_effort=\"$GOD_EFFORT\"")
+    exec codex --model "$model" ${cfg[@]+"${cfg[@]}"} "$@" ${kickoff[@]+"${kickoff[@]}"}
+    ;;
+esac
