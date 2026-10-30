@@ -557,7 +557,7 @@ in
     herdr-resume-watcher = {
       Unit.Description = "Map codex resume panes to herdr sessions (codex 0.165 runs no hooks on resume)";
       Service = {
-        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin" ];
+        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin" ];
         ExecStart = let
           watcher = pkgs.writeShellScript "herdr-resume-watcher-loop" ''
             while true; do
