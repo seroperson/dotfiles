@@ -130,15 +130,47 @@ class DestructiveGuardTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
-    def test_codex_rtk_registration_rewrites_canonical_bash_payload(self):
+    def test_codex_rtk_registration_uses_the_flattening_wrapper(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         hooks = config["hooks"]["PreToolUse"][0]["hooks"]
-        payload = {"tool_name": "Bash", "tool_input": {"command": "git status --short"}}
-        result = subprocess.run(shlex.split(hooks[0]["command"]), input=json.dumps(payload), text=True, capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0)
-        output = json.loads(result.stdout)["hookSpecificOutput"]
-        self.assertEqual(output["updatedInput"]["command"], "rtk git status --short")
-        self.assertEqual(output["permissionDecision"], "allow")
+        self.assertEqual(hooks[0]["command"], "/home/seroperson/.claude/hooks/rtk-codex-hook.sh")
+
+    def test_codex_rtk_wrapper_flattens_nested_rewrite_and_drops_noise(self):
+        config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
+        command = shlex.split(config["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        payload = json.dumps({
+            "session_id": "s1", "transcript_path": "/tmp/rollout.jsonl", "cwd": "/tmp",
+            "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": {"command": "git status --short"},
+        })
+        nested = {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecisionReason": "RTK auto-rewrite",
+            "updatedInput": {"command": "rtk git status --short"},
+            "permissionDecision": "allow",
+        }}
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            stub = home / ".nix-profile" / "bin"
+            stub.mkdir(parents=True)
+            env = {**os.environ, "HOME": str(home)}
+            for body, want in [
+                (f"#!/bin/sh\nprintf '%s' '{json.dumps(nested)}'\n", "flatten"),
+                ("#!/bin/sh\nexit 0\n", "silent"),
+                ("#!/bin/sh\necho 'rtk: database is locked'\n", "drop-noise"),
+            ]:
+                with self.subTest(want=want):
+                    stub.joinpath("rtk").write_text(body)
+                    stub.joinpath("rtk").chmod(0o755)
+                    result = subprocess.run(command, input=payload, text=True, capture_output=True, timeout=15, env=env)
+                    self.assertEqual(result.returncode, 0)
+                    if want == "flatten":
+                        output = json.loads(result.stdout)
+                        self.assertEqual(output["permissionDecision"], "allow")
+                        self.assertEqual(output["updatedInput"]["command"], "rtk git status --short")
+                        self.assertNotIn("hookSpecificOutput", output)
+                    else:
+                        self.assertEqual(result.stdout, "")
 
     def test_codex_registers_background_and_patch_guards(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
