@@ -2,9 +2,9 @@
  * Labels the herdr sidebar row (and a fresh tab) after the session's first
  * user message.
  *
- * Claude Code and opencode publish their own auto-generated session titles
- * (copied to the tab by claude/hooks/herdr-tab-name.sh and the opencode
- * plugin); pi has no session titles, so without this its tabs stay on the
+ * Claude Code publishes its own auto-generated session titles
+ * (copied to the tab by claude/hooks/herdr-tab-name.sh); pi has no session
+ * titles, so without this its tabs stay on the
  * workspace/cwd name. Deterministic - the first prompt names the session, no
  * model call. The label is reported as the pane title, which the sidebar's
  * `pane` token shows; the first agent in a fresh tab also claims the tab
@@ -78,11 +78,20 @@ export default function (pi: ExtensionAPI) {
 	// same gate as herdr's own pi integration: headless modes have no pane
 	if (process.env.HERDR_ENV !== "1" || !paneId) return;
 
+	// herdr attributes pane metadata per agent kind; omp shares this file with
+	// pi and is told apart by a host API pi does not carry
+	const agentKind =
+		typeof (pi as unknown as { getServiceTiers?: unknown }).getServiceTiers === "function" ? "omp" : "pi";
+	const isOmp = agentKind === "omp";
+
 	const worktree = worktreeName(process.cwd());
 	let tui = false;
 	let renamed = false;
 	let claimedTab = false;
 	let named = false;
+	let sessionFile: string | undefined;
+	let lastName: string | undefined;
+	let watchingNames = false;
 
 	const sessionName = () => {
 		const name = pi.getSessionName();
@@ -96,7 +105,7 @@ export default function (pi: ExtensionAPI) {
 		const label = worktree ?? text;
 		execFile(
 			"herdr",
-			["pane", "report-metadata", paneId, "--source", "herdr-tab-name", "--agent", "pi", "--title", label],
+			["pane", "report-metadata", paneId, "--source", "herdr-tab-name", "--agent", agentKind, "--title", label],
 			() => {},
 		);
 		if (!tabId) return;
@@ -142,10 +151,29 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
+	const publishOmpName = () => {
+		const name = sessionName();
+		if (!name) return false;
+		named = true;
+		if (name !== lastName) {
+			lastName = name;
+			renamed = true;
+			applyLabel(toLabel(name));
+		}
+		return true;
+	};
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx?.mode === "tui") tui = true;
+		const file = ctx?.sessionManager?.getSessionFile?.();
+		if (typeof file === "string") sessionFile = file;
 		// a named session keeps its label across /resume
 		if (tui && sessionName()) publishName(ctx);
+		if (!isOmp || !tui || watchingNames) return;
+		// omp announces /rename and generated titles to its session manager only, no extension event
+		const manager = ctx.sessionManager as unknown as { onSessionNameChanged?: (cb: () => void) => unknown };
+		watchingNames = typeof manager.onSessionNameChanged === "function";
+		manager.onSessionNameChanged?.(publishOmpName);
 	});
 
 	pi.on("session_info_changed", (_event, ctx) => {
@@ -162,6 +190,22 @@ export default function (pi: ExtensionAPI) {
 			if (!label) return;
 			renamed = true;
 			applyLabel(label);
+		} catch {
+			// unreadable session file: keep the default label
+		}
+	});
+
+	// omp never fires agent_settled or session_info_changed; agent_end is its
+	// settle point, so first-prompt labels and /name renames ride it there
+	pi.on("agent_end", () => {
+		if (!isOmp || !tui || publishOmpName()) return;
+		if (renamed || named) return;
+		if (!sessionFile) return;
+		try {
+			const text = firstUserText(sessionFile);
+			if (!text) return;
+			renamed = true;
+			applyLabel(toLabel(text));
 		} catch {
 			// unreadable session file: keep the default label
 		}

@@ -8,6 +8,16 @@
 # cpu is the delta since the previous run, kept in a state file
 set -u
 
+# The same tick sweeps agent labels: the hook re-reports only panes whose
+# sidebar label no longer matches what it computes (claude/hooks/herdr-tab-name.sh --auto),
+# which is how a /rename lands without pressing prefix+u. HERDR_BIN_PATH keeps
+# herdr reachable when the server was started with a bare PATH
+if [ -n "${HERDR_BIN_PATH:-}" ]; then
+  PATH="$PATH:$(dirname "$HERDR_BIN_PATH")"
+  export PATH
+fi
+sh "$HOME/.claude/hooks/herdr-tab-name.sh" --auto >/dev/null 2>&1 || true
+
 state="${XDG_RUNTIME_DIR:-/tmp}/herdr-sysstats.state"
 
 read -r busy idle < <(awk '/^cpu /{print $2+$3+$4+$7+$8+$9, $5+$6; exit}' /proc/stat)

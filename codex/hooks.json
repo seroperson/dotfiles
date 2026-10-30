@@ -48,6 +48,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh '/home/seroperson/.claude/hooks/herdr-tab-name.sh'",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
