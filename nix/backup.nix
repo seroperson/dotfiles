@@ -130,7 +130,6 @@ in
         "${home}/.ansible/collections"
         "${home}/.eclipse"
         "${home}/.zcode/cli"
-        "${home}/.codex/.tmp"
         "${home}/.kube/cache"
         "${home}/.kubevpn/log"
         "${home}/.local/share/metals"
