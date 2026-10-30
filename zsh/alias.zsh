@@ -260,40 +260,183 @@ piz() {
     pi --provider zai --model glm-5.3-flash "$@"
 }
 
-# Import a Claude Code session into pi and land in it immediately. The TUI
-# drops slash-prefixed startup messages, so the import runs headless (print
-# mode does execute them), scoped to the one extension it needs - the full
-# set hangs headless runs - and the TUI then reopens on the written session
-# file. Import failures are silent in print mode, hence the diff. Args match
-# /import-claude: session id, id prefix, or .jsonl path, plus --mode/--turns
-picr() {
-	emulate -L zsh
-	local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
-	local -a before after fresh
-	before=(~/.pi/agent/sessions/*/*.jsonl(N))
-	pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $*"
-	after=(~/.pi/agent/sessions/*/*.jsonl(N))
-	fresh=(${after:|before})
-	(( $#fresh )) || {
-		echo "picr: import produced no session (bad id or no importable turns)" >&2
-		return 1
-	}
-	fresh=("${(On)fresh}")
-	pi --session "$fresh[1]"
+# omp mirrors pi: same providers, same env keys, one model selector each -
+# bare omp already runs zai glm-5.3-flash at high thinking via modelRoles
+ompds() {
+    omp --model deepseek/deepseek-v4-pro "$@"
 }
 
-# picr in reverse: write a pi session out as a Claude Code transcript under the
-# current dir's project, where `--resume <id>` looks, and open it in claudex.
-# Args match picr: session id, id prefix, or .jsonl path, plus --mode/--turns
-claudexpr() {
-    local id
-    id=$(python3 "$HOME/.claude/import-pi-session.py" "$@") || return
-    claudex --resume "$id"
+ompz() {
+    omp --model zai/glm-5.3-flash:high "$@"
+}
+
+# Resolve a session id, id prefix or .jsonl path across the omp, pi and claude
+# stores; prints <agent>:<path>, newest match wins on id collisions between
+# omp and pi (same file format, same naming)
+_session_resolve() {
+	emulate -L zsh
+	local arg=$1 f
+	if [[ $arg == *.jsonl ]]; then
+		f=${~arg}
+		[[ -f $f ]] || { print -u2 "session file not found: $arg"; return 1 }
+	else
+		local -a matches
+		matches=(
+			~/.omp/agent/sessions/*/*_${arg}*.jsonl(N)
+			~/.pi/agent/sessions/*/*_${arg}*.jsonl(N)
+			~/.claude/projects/*/${arg}*.jsonl(N)
+		)
+		(( $#matches )) || { print -u2 "no session matches $arg"; return 1 }
+		f=$(command ls -t -- "${matches[@]}" | head -1)
+	fi
+	case $f:h/ in
+		$HOME/.omp/agent/sessions/*)	print omp:$f ;;
+		$HOME/.pi/agent/sessions/*)	print pi:$f ;;
+		$HOME/.claude/projects/*)	print claude:$f ;;
+		*)	print -u2 "cannot tell which agent owns $f"; return 1 ;;
+	esac
+}
+
+# Continue any omp, pi or claude session in pi. omp files are pi-format plus
+# leading title records pi's loader rejects, so they resume from a stripped
+# copy under ~/.pi/agent/sessions; claude needs the headless import dance.
+# Extra args become the first prompt
+picr() {
+	emulate -L zsh
+	(( $# )) || { print -u2 "usage: picr <session id, prefix or .jsonl path>"; return 1 }
+	local resolved
+	resolved=$(_session_resolve "$1") || return
+	local kind=${resolved%%:*} src=${resolved#*:}
+	shift
+	case $kind in
+	pi)
+		pi --session "$src" "$@" ;;
+	omp)
+		local dst="$HOME/.pi/agent/sessions/${src:h:t}/${src:t}"
+		if [[ ! -f $dst ]]; then
+			mkdir -p "${dst:h}"
+			grep -v '^{"type":"title"' "$src" > "$dst"
+		fi
+		pi --session "$dst" "$@" ;;
+	claude)
+		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
+		local -a before after fresh
+		before=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+		pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $src" >/dev/null
+		after=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+		fresh=( "${after:|before}" )
+		(( $#fresh )) || {
+			print -u2 "picr: import produced no session (bad id or no importable turns)"
+			return 1
+		}
+		pi --session "$(command ls -t -- "${fresh[@]}" | head -1)" "$@" ;;
+	esac
+}
+
+# omp's store path for a pi session file: omp renames pi-style --<abs path>-- folders on sight
+_omp_session_path() {
+	emulate -L zsh
+	local d=${1:h:t} h=--${${HOME#/}//\//-}
+	case $d in
+	$h--) d=- ;;
+	$h-*--) d=-${${d#$h-}%--} ;;
+	--tmp--) d=-tmp ;;
+	--tmp-*--) d=${${d#-}%--} ;;
+	esac
+	print -r -- $HOME/.omp/agent/sessions/$d/${1:t}
+}
+
+# Continue any omp, pi or claude session in omp. omp resumes natively; a pi
+# session resumes from a copy in omp's store, since omp rewrites the store a
+# resumed file sits in (folder renames under running pi, title records pi
+# rejects). claude imports through pi (omp's own --from-claude is a picker with
+# no CLI selector) and lands as an omp-session copy. No args: omp's resume
+# picker. Extra args become the first prompt
+ompcr() {
+	emulate -L zsh
+	if (( $# == 0 )); then
+		omp -r
+		return
+	fi
+	local resolved
+	resolved=$(_session_resolve "$1") || return
+	local kind=${resolved%%:*} src=${resolved#*:}
+	shift
+	case $kind in
+	omp)
+		omp --resume "$src" "$@" ;;
+	pi)
+		local dst=$(_omp_session_path "$src")
+		if [[ ! -f $dst ]]; then
+			mkdir -p "${dst:h}"
+			cp "$src" "$dst"
+		fi
+		omp --resume "$dst" "$@" ;;
+	claude)
+		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
+		local -a before after fresh
+		before=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+		pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $src" >/dev/null
+		after=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+		fresh=( "${after:|before}" )
+		(( $#fresh )) || {
+			print -u2 "ompcr: import produced no session (bad id or no importable turns)"
+			return 1
+		}
+		local imported=$(command ls -t -- "${fresh[@]}" | head -1)
+		local dst=$(_omp_session_path "$imported")
+		mkdir -p "${dst:h}"
+		cp "$imported" "$dst"
+		omp --resume "$dst" "$@" ;;
+	esac
+}
+
+# Continue any omp, pi or claude session in Claude Code: the two pi-format
+# stores go through the converter below, claude resumes natively. No args:
+# claudex's resume picker. Flags after the session (--mode/--turns) reach the
+# converter; extra args are meaningless once claudex opens
+claudecr() {
+	emulate -L zsh
+	if (( $# == 0 )); then
+		claudex --resume
+		return
+	fi
+	local resolved
+	resolved=$(_session_resolve "$1") || return
+	local kind=${resolved%%:*} src=${resolved#*:}
+	shift
+	case $kind in
+	claude)
+		claudex --resume "${src:t:r}" "$@" ;;
+	pi|omp)
+		local id
+		id=$(python3 "$HOME/.claude/import-pi-session.py" "$src" "$@") || return
+		claudex --resume "$id" ;;
+	esac
 }
 
 if is_command_present bat; then
     alias cat="bat --decorations never"
 fi
+
+# codex's native resume picker, or a specific session id passed through;
+# a claude session id imports into codex's store first (dialogue text only)
+codexcr() {
+	emulate -L zsh
+	if (( $# == 0 )); then
+		codex resume
+		return
+	fi
+	local resolved
+	if resolved=$(_session_resolve "$1" 2>/dev/null) && [[ ${resolved%%:*} == claude ]]; then
+		local src=${resolved#*:} id
+		shift
+		id=$(python3 "$HOME/.claude/import-claude-codex.py" "$src") || return
+		codex resume "$id" "$@"
+	else
+		codex resume "$@"
+	fi
+}
 
 # Browser MCPs (chrome-devtools, vibe-annotations) are opt-in: they cost
 # tool-schema tokens in every session, so plain claude/pi/omp start without

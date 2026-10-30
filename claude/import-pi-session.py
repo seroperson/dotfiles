@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PI_SESSIONS = Path.home() / ".pi" / "agent" / "sessions"
+OMP_SESSIONS = Path.home() / ".omp" / "agent" / "sessions"
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 TRUNCATE = 4000
 
@@ -22,14 +23,16 @@ def resolve(source):
         if not path.is_file():
             fail(f"file not found: {path}")
         return path
-    # pi names files <timestamp>_<id>.jsonl; exact id wins, then the newest prefix match
+    # pi and omp name files <timestamp>_<id>.jsonl and share the record format;
+    # exact id wins, then the newest prefix match
     matches = []
-    for path in PI_SESSIONS.glob("*/*.jsonl"):
-        session_id = path.stem.split("_", 1)[-1]
-        if session_id == source:
-            return path
-        if session_id.startswith(source):
-            matches.append(path)
+    for base in (PI_SESSIONS, OMP_SESSIONS):
+        for path in base.glob("*/*.jsonl"):
+            session_id = path.stem.split("_", 1)[-1]
+            if session_id == source:
+                return path
+            if session_id.startswith(source):
+                matches.append(path)
     if not matches:
         fail(f"no pi session matches {source}")
     return max(matches, key=lambda p: p.stat().st_mtime)
@@ -106,7 +109,7 @@ def parse(branch, strict):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="claudexpr")
+    parser = argparse.ArgumentParser(prog="claudecr")
     parser.add_argument("session", help="pi session id, id prefix or .jsonl path")
     parser.add_argument("--mode", choices=["compact", "strict"], default="compact")
     parser.add_argument("--turns", type=int, default=60)

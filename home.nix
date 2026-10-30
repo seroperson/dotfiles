@@ -203,6 +203,9 @@ in
   home.file.".claude/import-pi-session.py" = {
     source = fileReference ./claude/import-pi-session.py;
   };
+  home.file.".claude/import-claude-codex.py" = {
+    source = fileReference ./claude/import-claude-codex.py;
+  };
   # replace-mode rewrites carry no visible header, so the rewrite prompt makes
   # the model emit one; see CLAUDISH_PROMPT_FILE in the wrapper below
   home.file.".claude/claudish-prompt.txt" = {
