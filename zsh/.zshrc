@@ -91,6 +91,8 @@ is_command_present herdr && zsh-defer -mp source_completion herdr completion zsh
 
 # source_completion caches any generated script, so the init costs no zoxide exec per shell
 is_command_present zoxide && source_completion zoxide init zsh --cmd j
+# deferred: its init runs `atuin uuid` and forks a search-index build
+is_command_present atuin && zsh-defer -mp source "$ZDOTDIR/soft/atuin.zsh"
 
 # Load autosuggestions config
 source "$ZDOTDIR/soft/autosuggestions.zsh"

@@ -23,6 +23,11 @@
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh codex",
+            "timeout": 10
           }
         ]
       },
@@ -32,6 +37,18 @@
           {
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh codex",
             "timeout": 10
           }
         ]

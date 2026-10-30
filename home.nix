@@ -82,6 +82,8 @@ in
     fd # Enhanced find
     fzf # Fuzzy finder (herdr command palette plugin)
     zoxide # Frecency-based directory jumper (bound to `j`)
+    # on trial: deleting it and switching undoes it, zsh falls back to zaw's ^r
+    atuin # Shell history search (bound to ^r); agent hooks record what agents run
     bat # Enhanced cat
     eza # Enhanced ls
     delta # Enhanced git-diff
@@ -432,6 +434,9 @@ in
     };
     "gh/config.yml" = {
       source = fileReference ./gh/config.yml;
+    };
+    "atuin/config.toml" = {
+      source = fileReference ./atuin/config.toml;
     };
     # single file, not the whole dir: herdr keeps its socket in ~/.config/herdr
     "herdr/config.toml" = {

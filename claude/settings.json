@@ -83,6 +83,10 @@
           {
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/no-path-flake.sh"
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
           }
         ]
       },
@@ -121,6 +125,28 @@
             "type": "command",
             "command": "python3 /home/seroperson/.claude/hooks/subagent-model-guard.py",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
           }
         ]
       }

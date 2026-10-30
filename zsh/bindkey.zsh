@@ -58,7 +58,8 @@ bindkey '^a' beginning-of-line
 
 bindkey '^g' zaw-git-recent-branches
 
-bindkey '^r' zaw-history
+# atuin-search comes from the deferred soft/atuin.zsh
+is_command_present atuin && bindkey '^r' atuin-search || bindkey '^r' zaw-history
 # `filterselect` keymap is created by zaw.zsh, which is defer-sourced from .zshrc;
 # bindings into that keymap are also deferred from there
 

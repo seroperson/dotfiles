@@ -1,0 +1,17 @@
+# nix owns upgrades, so atuin's release check would only be a network call
+update_check = false
+
+# Enter runs the pick, as zaw-history did; Tab puts it on the line instead
+enter_accept = true
+
+# zsh's HISTORY_IGNORE from zsh/.zshrc, which atuin does not read
+history_filter = ["^(ls|cd|cdu|pwd|history|clear|cls|exit)$"]
+
+[logs]
+# the default is ~/.atuin/logs; ~/.cache stays out of the backup
+dir = "~/.cache/atuin/logs"
+
+[keymap.emacs]
+"ctrl-e" = "return-original"
+# zaw's filterselect ^t from zsh/.zshrc: take the pick without running it
+"ctrl-t" = "return-selection"
