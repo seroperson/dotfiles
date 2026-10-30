@@ -22,4 +22,4 @@ for proc in /proc/[0-9]*; do
     /bin/sh "$report" session <<< "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"$session\"}" >/dev/null 2>&1
 done
 
-HERDR_ENV=1 /bin/sh "$HOME/.claude/hooks/herdr-tab-name.sh" --all >/dev/null 2>&1
+HERDR_ENV=1 /bin/sh "$HOME/.claude/hooks/herdr-tab-name.sh" --auto >/dev/null 2>&1
