@@ -194,7 +194,7 @@ in
           }];
         };
 
-        # it would otherwise borrow and rotate the Claude Code and codex logins
+        # it would otherwise borrow and rotate the Claude Code login
         auth.adopt_external_logins = false;
         # the venv is sealed in the store; no PyPI installs behind nix's back
         security.allow_lazy_installs = false;
