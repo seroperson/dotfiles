@@ -45,8 +45,17 @@ fi
 
 # keep the systemd agent .zshenv points at instead of starting a private one
 [ "$OS" = lin ] && zstyle ':omz:plugins:ssh-agent' honor-existing yes
+# skips the ssh-add probe at startup (~10ms) - `unlock` adds the keys and none have the default names it looks for
+[ "$OS" = lin ] && zstyle ':omz:plugins:ssh-agent' lazy yes
 
 source ${ZIM_HOME}/init.zsh
+
+# autosuggestions wraps every widget in its first precmd (~37ms); do it after the first prompt instead
+add-zsh-hook -d precmd _zsh_autosuggest_start
+zsh-defer -mp _zsh_autosuggest_start
+
+# compinit (run by zsh-autocomplete) sources this dump every start; a fresh .zwc beside it halves that
+zsh-defer -mp -c '[[ -f $_comp_dumpfile && ! $_comp_dumpfile.zwc -nt $_comp_dumpfile ]] && zcompile -R $_comp_dumpfile'
 
 # Defer-source plugins we don't need on the first prompt (saves ~13ms sync)
 # zaw widgets are bound in bindkey.zsh and only
@@ -88,7 +97,6 @@ is_command_present kubectl && zsh-defer -mp source_completion kubectl completion
 is_command_present gh && zsh-defer -mp source_completion gh completion -s zsh
 is_command_present openspec && zsh-defer -mp source_completion openspec completion generate zsh
 is_command_present herdr && zsh-defer -mp source_completion herdr completion zsh
-
 # source_completion caches any generated script, so the init costs no zoxide exec per shell
 is_command_present zoxide && source_completion zoxide init zsh --cmd j
 # deferred: its init runs `atuin uuid` and forks a search-index build

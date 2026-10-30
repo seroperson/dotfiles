@@ -29,4 +29,6 @@ zmodule carlosedp/mill-zsh-completions
 # zmodule ohmyzsh/ohmyzsh --root plugins/gh
 
 # autocomplete
+# its async backend - the copy it clones at runtime autoloads as a silent no-op (zsh-autocomplete#907)
+zmodule marlonrichert/zasync --fpath . --autoload zasync
 zmodule marlonrichert/zsh-autocomplete

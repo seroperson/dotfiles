@@ -59,7 +59,8 @@ _cd_worktrees() {
   elif (( EPOCHSECONDS - st[1] > _wt_cd_ttl )); then
     # claims this refresh, so completions until it lands don't each start another
     command touch -- $cache
-    _wt_cd_refresh $cache &!
+    # zasync kills the worker's whole process group and reads its stdout to EOF; a job-control zsh gives the refresh its own group
+    command zsh -fmc "_wt_cd_refresh() { $functions[_wt_cd_refresh] }; _wt_cd_refresh \$1 &!" zsh $cache </dev/null >/dev/null 2>&1
   fi
 
   local line wt ret=1
