@@ -19,7 +19,7 @@ for proc in /proc/[0-9]*; do
   [ -n "$pane" ] || continue
   mapped=$(herdr pane get "$pane" 2>/dev/null | grep -oE '"value": "[0-9a-f-]{36}"' | head -1 | grep -oE '[0-9a-f-]{36}')
   [ "$mapped" = "$session" ] || HERDR_ENV=1 HERDR_PANE_ID="$pane" HERDR_SOCKET_PATH="$SOCK" \
-    sh "$report" session <<< "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"$session\"}" >/dev/null 2>&1
+    /bin/sh "$report" session <<< "{\"hook_event_name\":\"SessionStart\",\"session_id\":\"$session\"}" >/dev/null 2>&1
 done
 
-HERDR_ENV=1 sh "$HOME/.claude/hooks/herdr-tab-name.sh" --all >/dev/null 2>&1
+HERDR_ENV=1 /bin/sh "$HOME/.claude/hooks/herdr-tab-name.sh" --all >/dev/null 2>&1
