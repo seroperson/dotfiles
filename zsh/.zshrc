@@ -28,13 +28,6 @@ include_source() {
 include_source "func.zsh" "func.$OS.zsh"
 
 
-# {{{ z configuration
-
-_Z_DATA=$XDG_DATA_HOME/zsh_z
-_Z_CMD=j
-
-# }}}
-
 # {{{ zimfw configuration
 
 ZIM_HOME=$XDG_DATA_HOME/zim
@@ -95,6 +88,9 @@ is_command_present kubectl && zsh-defer -mp source_completion kubectl completion
 is_command_present gh && zsh-defer -mp source_completion gh completion -s zsh
 is_command_present openspec && zsh-defer -mp source_completion openspec completion generate zsh
 is_command_present herdr && zsh-defer -mp source_completion herdr completion zsh
+
+# source_completion caches any generated script, so the init costs no zoxide exec per shell
+is_command_present zoxide && source_completion zoxide init zsh --cmd j
 
 # Load autosuggestions config
 source "$ZDOTDIR/soft/autosuggestions.zsh"

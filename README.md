@@ -24,7 +24,7 @@ Configuration which I use for my daily development purposes.
 - Installation and building is fully managed by `nix`.
 - Powered by [zimfw/zimfw][19] plugin manager (see `zsh/.zimrc` for all used plugins) lightweight `zsh` shell.
 - [zimfw/minimal][16] theme.
-- [rupa/z][18] to jump around most used directories (mapped to `j` command).
+- [zoxide][18] to jump around most used directories (mapped to `j` command).
 - Automatically starts `herdr`.
 - Automatically inits `gpg` and `ssh-agent` sessions.
 - Optional local HTTP proxy auto-detect (`proxy` flake flag, see `proxy/proxy.zsh`).
@@ -225,6 +225,6 @@ Here are some of them:
 [14]: https://github.com/ryanoasis/nerd-fonts
 [15]: https://github.com/catppuccin
 [16]: https://github.com/zimfw/minimal
-[18]: https://github.com/rupa/z
+[18]: https://github.com/ajeetdsouza/zoxide
 [19]: https://github.com/zimfw/zimfw
 [20]: https://seroperson.me/2024/01/16/managing-dotfiles-with-nix/

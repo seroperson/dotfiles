@@ -11,8 +11,6 @@ zmodule zimfw/git-info
 # the best theme ever
 zmodule zimfw/minimal
 
-# jumping around (alternative to fasd)
-zmodule rupa/z --source z.sh
 # zsh anything.el-like widget
 # `--cmd` skips zimfw's auto-source; we defer-source it from .zshrc
 zmodule zsh-users/zaw --cmd ':'

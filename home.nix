@@ -81,6 +81,7 @@ in
     jq # Json manipulation
     fd # Enhanced find
     fzf # Fuzzy finder (herdr command palette plugin)
+    zoxide # Frecency-based directory jumper (bound to `j`)
     bat # Enhanced cat
     eza # Enhanced ls
     delta # Enhanced git-diff
