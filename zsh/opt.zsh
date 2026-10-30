@@ -11,7 +11,8 @@ case $TERM in
       print -Pn "\e]0;%n %~\a"
     }
     preexec () {
-      print -Pn "\e]0;%n %~ {$1}\a"
+      # $1 is the typed command; print -P would run its $(...) again under prompt_subst
+      print -rn -- $'\e]0;'"${(%):-%n %~} {$1}"$'\a'
     }
     ;;
 esac
