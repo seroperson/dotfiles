@@ -16,6 +16,8 @@ let
   inherit (import ./nix/utils.nix { inherit config useSymlinks dotfilesDirectory; sourceDirectory = ./.; })
     fileReference;
 
+  videoModule = "${homeDirectory}/Development/pekingese/pekingese-showdown/video/nix/default.nix";
+
   # gpg-agent has no reliable PATH when launched on demand, so point it at the
   # pinentry store path directly (GUI prompt on darwin, terminal one on Linux)
   pinentryProgram =
@@ -56,10 +58,14 @@ in
   ++ (
     let module = "${dotfilesDirectory}/private/default.nix"; in
     if builtins.pathExists module then [ module ] else [ ]
-  );
+  )
+  # the video toolkit (hyperframes, capcut, `claude --video`) lives in pekingese-showdown, read in place the same way
+  ++ (if builtins.pathExists videoModule then [ videoModule ] else [ ]);
 
   warnings = pkgs.lib.optional (dotfilesDirectory != "" && !(builtins ? currentSystem))
-    "pure evaluation skips private/ - pass --impure if it exists";
+    "pure evaluation skips private/ - pass --impure if it exists"
+  ++ pkgs.lib.optional (pkgs.stdenv.isLinux && builtins ? currentSystem && !builtins.pathExists videoModule)
+    "no video toolkit at ${videoModule} - claude --video and the video-* tools are gone";
 
   home = {
     inherit homeDirectory username;

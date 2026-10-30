@@ -26,6 +26,20 @@ update | install | uninstall | remove)
 *)
   # not shellCommandPrefix: pix-bash replaces the bash tool and never passes it on
   export BASH_ENV="$(dirname "$(readlink -f "$0")")/bash-env"
-  exec "$pi" "$@"
+  # --capcut and --video are ours, not pi's: only sessions started with them pay
+  # for those skills. The video skill folder already holds capcut-edit
+  video=0
+  for arg in "$@"; do
+    [ "$arg" = --video ] && video=1
+  done
+  args=()
+  for arg in "$@"; do
+    case "$arg" in
+    --video) args+=(--skill "$HOME/.local/share/video-guru/skills") ;;
+    --capcut) [ "$video" = 1 ] || args+=(--skill "$HOME/.local/share/capcut-cli/skills/capcut-edit") ;;
+    *) args+=("$arg") ;;
+    esac
+  done
+  exec "$pi" "${args[@]}"
   ;;
 esac
