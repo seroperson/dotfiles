@@ -65,14 +65,8 @@ trusted_hash = "sha256:cde8987e33601f21cf8cb751c99ba9cc416abb7bd7c9ac41382b16211
 [hooks.state."/home/seroperson/.codex/hooks.json:stop:0:0"]
 trusted_hash = "sha256:9d0604e2d96c8d930f40229b4e686889659ab462995cc719f08e01334e38ba06"
 
-[hooks.state."/home/seroperson/.dotfiles/.codex/hooks.json:pre_tool_use:0:0"]
-trusted_hash = "sha256:be6c6fcb2978ea348dd05101efed0afcf00efcbfb5d7e78949108142c875a77d"
-
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:5"]
 trusted_hash = "sha256:59816061f33c696c0a4ea6ae7932fa5982d20b36cbabb8713f381cb581c81f14"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:user_prompt_submit:0:0"]
 trusted_hash = "sha256:5e63fba627091ee5eed513a842ff60ee7e98450a1695f536db57975d8ee92371"
-
-[hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:6"]
-trusted_hash = "sha256:59816061f33c696c0a4ea6ae7932fa5982d20b36cbabb8713f381cb581c81f14"
