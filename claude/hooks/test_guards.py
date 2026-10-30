@@ -130,12 +130,12 @@ class DestructiveGuardTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
-    def test_codex_rtk_registration_uses_the_flattening_wrapper(self):
+    def test_codex_rtk_registration_uses_the_passthrough_wrapper(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         hooks = config["hooks"]["PreToolUse"][0]["hooks"]
         self.assertEqual(hooks[0]["command"], "/home/seroperson/.claude/hooks/rtk-codex-hook.sh")
 
-    def test_codex_rtk_wrapper_flattens_nested_rewrite_and_drops_noise(self):
+    def test_codex_rtk_wrapper_passes_verdict_and_drops_garbage(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         command = shlex.split(config["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
         payload = json.dumps({
@@ -143,7 +143,7 @@ class RegistrationTests(unittest.TestCase):
             "hook_event_name": "PreToolUse", "tool_name": "Bash",
             "tool_input": {"command": "git status --short"},
         })
-        nested = {"hookSpecificOutput": {
+        verdict = {"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecisionReason": "RTK auto-rewrite",
             "updatedInput": {"command": "rtk git status --short"},
@@ -154,23 +154,24 @@ class RegistrationTests(unittest.TestCase):
             stub = home / ".nix-profile" / "bin"
             stub.mkdir(parents=True)
             env = {**os.environ, "HOME": str(home)}
-            for body, want in [
-                (f"#!/bin/sh\nprintf '%s' '{json.dumps(nested)}'\n", "flatten"),
-                ("#!/bin/sh\nexit 0\n", "silent"),
-                ("#!/bin/sh\necho 'rtk: database is locked'\n", "drop-noise"),
+            approve = dict(verdict, permissionDecision="approve")
+            for body, expected in [
+                (f"#!/bin/sh\nprintf '%s' '{json.dumps(verdict)}'\n", verdict),
+                ("#!/bin/sh\nexit 0\n", None),
+                ("#!/bin/sh\necho 'rtk: database is locked'\n", None),
+                # a legacy top-level decision beside a valid nested verdict is
+                # ignored by parse_pre_tool_use, so passthrough stays correct
+                (f"#!/bin/sh\nprintf '%s' '{json.dumps(approve)}'\n", approve),
             ]:
-                with self.subTest(want=want):
+                with self.subTest(want=bool(expected)):
                     stub.joinpath("rtk").write_text(body)
                     stub.joinpath("rtk").chmod(0o755)
                     result = subprocess.run(command, input=payload, text=True, capture_output=True, timeout=15, env=env)
                     self.assertEqual(result.returncode, 0)
-                    if want == "flatten":
-                        output = json.loads(result.stdout)
-                        self.assertEqual(output["permissionDecision"], "allow")
-                        self.assertEqual(output["updatedInput"]["command"], "rtk git status --short")
-                        self.assertNotIn("hookSpecificOutput", output)
-                    else:
+                    if expected is None:
                         self.assertEqual(result.stdout, "")
+                    else:
+                        self.assertEqual(json.loads(result.stdout), expected)
 
     def test_codex_registers_background_and_patch_guards(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
