@@ -554,6 +554,23 @@ in
       };
       Install.WantedBy = [ "default.target" ];
     };
+    herdr-resume-watcher = {
+      Unit.Description = "Map codex resume panes to herdr sessions (codex 0.165 runs no hooks on resume)";
+      Service = {
+        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin" ];
+        ExecStart = let
+          watcher = pkgs.writeShellScript "herdr-resume-watcher-loop" ''
+            while true; do
+              ${pkgs.bash}/bin/bash ${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/hooks/herdr-resume-watcher.sh || true
+              ${pkgs.coreutils}/bin/sleep 5
+            done
+          '';
+        in "${watcher}";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      Install.WantedBy = [ "default.target" ];
+    };
   };
 
   # Let Home Manager install and manage itself.
