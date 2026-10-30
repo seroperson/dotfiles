@@ -2,7 +2,9 @@
   "defaultProvider": "zai",
   "defaultModel": "glm-5.3-flash",
   "skills": [
-    "~/.claude/skills"
+    "~/.claude/skills",
+    "~/.dotfiles/claude/skills",
+    "~/.pi/agent/.agents/skills"
   ],
   "enabledModels": [
     "zai/*",
@@ -41,11 +43,11 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "1.1.0",
+  "lastChangelogVersion": "1.4.0",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship@0.58.0",
-    "npm:pi-web-access@0.38.0",
+    "npm:@narumitw/pi-starship@0.59.1",
+    "npm:pi-web-access@0.42.0",
     "npm:pi-import-claude-history",
     "npm:pi-tool-display",
     "npm:@xynogen/pix-bash",
