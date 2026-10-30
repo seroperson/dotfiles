@@ -323,7 +323,13 @@ in
   home.file.".codex/config.toml" = {
     source = fileReference ./codex/config.toml;
   };
-  # herdr also writes its SessionStart hook here, through the link like config.toml
+  # opt-in chrome-devtools, selected with `codex --profile browser` - the same
+  # per-launch gate as BROWSER_MCP=1 on pi and omp
+  home.file.".codex/browser.config.toml" = {
+    source = fileReference ./codex/browser.config.toml;
+  };
+  # rtk, dcg and the other shared guards live in the claude hooks dir; herdr
+  # also writes its SessionStart hook here, through the link like config.toml
   home.file.".codex/hooks.json" = {
     source = fileReference ./codex/hooks.json;
   };

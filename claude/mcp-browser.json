@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "vibe-annotations": {
+      "type": "http",
+      "url": "http://127.0.0.1:3846/mcp"
+    },
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--isolated",
+        "--headless",
+        "--no-usage-statistics",
+        "--no-performance-crux",
+        "--executable-path=/home/seroperson/.local/share/bin/chromium-cdp"
+      ]
+    }
+  }
+}

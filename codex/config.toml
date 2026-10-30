@@ -3,8 +3,10 @@
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
 
-# same server as the vibe-annotations entry in ~/.claude.json; codex takes
-# streamable HTTP servers as a bare url, stdio ones as command + args
+# same server as the vibe-annotations entry in claude/mcp-browser.json; codex
+# takes streamable HTTP servers as a bare url, stdio ones as command + args.
+# chrome-devtools stays opt-in through the browser profile, the same per-launch
+# gate as BROWSER_MCP=1 on pi and omp
 [mcp_servers.vibe-annotations]
 url = "http://127.0.0.1:3846/mcp"
 

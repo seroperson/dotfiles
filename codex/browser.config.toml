@@ -1,0 +1,16 @@
+# selected with `codex --profile browser`; both servers repeated so the profile
+# works whichever way codex merges profile tables over the base map
+[mcp_servers.vibe-annotations]
+url = "http://127.0.0.1:3846/mcp"
+
+[mcp_servers.chrome-devtools]
+command = "npx"
+args = [
+  "-y",
+  "chrome-devtools-mcp@latest",
+  "--isolated",
+  "--headless",
+  "--no-usage-statistics",
+  "--no-performance-crux",
+  "--executable-path=/home/seroperson/.local/share/bin/chromium-cdp",
+]

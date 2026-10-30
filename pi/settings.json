@@ -52,8 +52,13 @@
     "npm:@narumitw/pi-goal",
     "npm:pi-subagents",
     "npm:speak-like-you-eat",
-    "git:github.com/fitchmultz/pi-change-working-dir@v0.6.0"
+    "git:github.com/fitchmultz/pi-change-working-dir@v0.6.0",
+    "npm:pi-browser-use",
+    "npm:typebox"
   ],
+  "pi-browser-use": {
+    "executablePath": "/home/seroperson/.local/share/bin/chromium-cdp"
+  },
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
   "showCacheMissNotices": true,

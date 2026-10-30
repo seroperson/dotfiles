@@ -12,7 +12,7 @@
 set -euo pipefail
 
 # Escape hatch for a task that genuinely needs the image (capturing product
-# screenshots): the `claudexs` wrapper sets this. Per-session env rather than a
+# screenshots): the `claude-browser` wrapper sets this. Per-session env rather than a
 # marker file so a forgotten one cannot silently unblock every other session.
 if [[ "${CLAUDE_ALLOW_BROWSER_SCREENSHOT:-}" == "1" && "${1:-}" != "--test" ]]; then
   exit 0

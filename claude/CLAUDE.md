@@ -86,7 +86,7 @@ a smaller function.
   re-read on every later turn. Read pages with `get_page_text`, `read_page` or
   `find` instead. Every other `computer` action (clicking, typing, scrolling)
   is fine. Prefer `/clear` once browser work is done.
-- The `claudexs` wrapper lifts this for a session that needs the image; it says
+- The `claude-browser` wrapper lifts this for a session that needs the image; it says
   so in the system prompt, so ignore the rule above only when told there.
 
 # Token economy

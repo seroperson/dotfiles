@@ -10,6 +10,8 @@ pi="$HOME/.nix-profile/bin/pi"
 # speak-like-you-eat is claudish for pi; both wrappers pin the same switch off,
 # so `CLAUDISH_ENABLED=1 pi` is what brings the rewrites back (see pi/patches)
 export CLAUDISH_ENABLED="${CLAUDISH_ENABLED:-0}"
+# pi's execPath is the compiled binary, not node: pi-browser-use spawns its MCP subprocess with it
+export PI_BROWSER_USE_NODE="${PI_BROWSER_USE_NODE:-$HOME/.nix-profile/bin/node}"
 case "$1" in
 update | install | uninstall | remove)
   "$pi" "$@"
