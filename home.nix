@@ -84,10 +84,11 @@ in
     pkgs.claude-code
     llmAgents.opencode # AI coding agent for the terminal
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
-    # deliberately not llmAgents.codex, unlike the two above: it has no binary
-    # cache reachable as a non-trusted user, so every bump is a long rust build
-    # from source, while the nixpkgs one substitutes and tracks within days
-    codex # OpenAI coding agent CLI
+    # from llm-agents rather than nixpkgs-unstable: the input bumps daily so
+    # codex tracks releases within days, while unstable sat releases behind.
+    # The price is a long local rust build - the input has no binary cache
+    # reachable as a non-trusted user
+    llmAgents.codex # OpenAI coding agent CLI
     herdrUpstream # Multiplexer/runtime hosting coding-agent terminals (herdr master via flake input)
     agf # AI agent session finder TUI (CC/pi/Codex/OpenCode/etc, via flake input)
     gh # GitHub client
