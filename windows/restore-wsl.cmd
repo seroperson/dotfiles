@@ -192,6 +192,10 @@ try {
     Write-Host "Copied .wslconfig - check its memory= against this machine's RAM" -ForegroundColor Yellow
   }
 
+  # without the default animation mask every app reads prefers-reduced-motion
+  reg add 'HKCU\Control Panel\Desktop' /v UserPreferencesMask /t REG_BINARY /d 9e3e078012000000 /f | Out-Null
+  reg add 'HKCU\Control Panel\Desktop\WindowMetrics' /v MinAnimate /t REG_SZ /d 1 /f | Out-Null
+
   # WSL runs behind NAT, so the proxy is reached through the host's LAN address
   if (Get-NetTCPConnection -State Listen -LocalPort $ProxyPort -ErrorAction SilentlyContinue) {
     $proxyHost = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
