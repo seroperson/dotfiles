@@ -131,13 +131,6 @@ type = "shell"
 command = "sh ~/.claude/hooks/herdr-tab-name.sh --all"
 description = "Refresh agent labels"
 
-# same sweep on the y chord the hand reaches for after a /rename
-[[keys.command]]
-key = "prefix+y"
-type = "shell"
-command = "sh ~/.claude/hooks/herdr-tab-name.sh --all"
-description = "Refresh agent labels"
-
 # Command palette (fabiogaliano/herdr-command-palette): every herdr action,
 # live agents, and other plugins' commands (usagebar included) behind fzf
 [[keys.command]]
