@@ -62,8 +62,8 @@ a smaller function.
   open with nothing running. To wait on a port, `curl --retry-connrefused
   --retry 10` does the retrying; to wait on a command, run it in the background
   and act on the notification when it finishes.
-- Rejected in both agents: Claude Code with its PreToolUse hook, pi with the
-  pi/extensions/no-sleep.ts extension. Both run `claude/hooks/no-sleep.sh`, so
+- Rejected in: Claude Code and codex with their PreToolUse hooks, pi with the
+  pi/extensions/no-sleep.ts extension. All run `claude/hooks/no-sleep.sh`, so
   the pattern lives in that one file.
 - Claude Code only: `run_in_background` on the Bash tool, then its task
   notification, or `TaskOutput` with `block: true`.
@@ -75,8 +75,8 @@ a smaller function.
   the store, ignored files, worktrees and .git included, on every change. Use
   `.` or `git+file://$PWD`, `--inputs-from .`, or read nixpkgs from flake.lock
   with `builtins.fetchTree`
-- Rejected in both agents: Claude Code with its PreToolUse hook on Bash, Write
-  and Edit, pi with the pi/extensions/no-path-flake.ts extension. Both run
+- Rejected in: Claude Code and codex with their PreToolUse hooks, pi with the
+  pi/extensions/no-path-flake.ts extension. All run
   `claude/hooks/no-path-flake.sh`, so the pattern lives in that one file
 
 # Browser work (Claude Code only)

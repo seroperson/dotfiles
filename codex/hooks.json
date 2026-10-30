@@ -5,20 +5,46 @@
         "matcher": "Bash",
         "hooks": [
           {
+            "type": "command",
             "command": "rtk hook codex",
-            "timeout": 10,
-            "type": "command"
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/dcg-guard.sh",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/no-sleep.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
+            "timeout": 10
           }
         ]
       }
     ],
     "SessionStart": [
       {
+        "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           {
+            "type": "command",
             "command": "bash '/home/seroperson/.codex/herdr-agent-state.sh' session",
-            "timeout": 10,
-            "type": "command"
+            "timeout": 10
           }
         ]
       }
