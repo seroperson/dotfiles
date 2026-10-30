@@ -71,18 +71,8 @@ worktree() {
 }
 
 title=""
-[ -n "$cwd" ] && title=$(worktree "$cwd")
-# the tick runs every few seconds: a label that already matches needs no
-# transcript read and no report
-if [ "$HERDR_TAB_NAME_MODE" = "--auto" ] && [ -n "$title" ] && [ "$title" = "$current" ]; then exit 0; fi
-if [ -z "$title" ] && [ -f "$transcript" ]; then
-  # Claude's /rename lands as custom-title, pi's /name as session_info, omp's /rename as title_change
-  # -a: long transcripts carry NUL bytes, grep would say "binary file matches"
-  title=$(grep -a -E '^\{"type":"(custom-title|session_info|title_change)"' "$transcript" 2>/dev/null | tail -n 1 | jq -r '.customTitle // .name // .title // empty')
-fi
-if [ -z "$title" ] && [ "$agent" = codex ]; then
-  # codex keeps /rename in its sqlite thread store; only explicit names count,
-  # its auto-title still falls through to the terminal title below
+# an explicit codex /rename beats the worktree label; unnamed sessions keep it
+if [ "$agent" = codex ]; then
   case $session_id in
     "" | *"'"* | *'"'*) ;;
     *)
@@ -91,6 +81,15 @@ if [ -z "$title" ] && [ "$agent" = codex ]; then
           "SELECT name FROM threads WHERE id='$session_id' AND name != ''" 2>/dev/null)
       ;;
   esac
+fi
+[ -n "$cwd" ] && [ -z "$title" ] && title=$(worktree "$cwd")
+# the tick runs every few seconds: a label that already matches needs no
+# transcript read and no report
+if [ "$HERDR_TAB_NAME_MODE" = "--auto" ] && [ -n "$title" ] && [ "$title" = "$current" ]; then exit 0; fi
+if [ -z "$title" ] && [ -f "$transcript" ]; then
+  # Claude's /rename lands as custom-title, pi's /name as session_info, omp's /rename as title_change
+  # -a: long transcripts carry NUL bytes, grep would say "binary file matches"
+  title=$(grep -a -E '^\{"type":"(custom-title|session_info|title_change)"' "$transcript" 2>/dev/null | tail -n 1 | jq -r '.customTitle // .name // .title // empty')
 fi
 if [ -z "$title" ] && [ -n "${1:-}" ]; then
   # explicit title, for agents that publish no terminal title of their own
