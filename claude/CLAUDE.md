@@ -89,6 +89,15 @@ a smaller function.
 - The `claudexs` wrapper lifts this for a session that needs the image; it says
   so in the system prompt, so ignore the rule above only when told there.
 
+# Token economy
+
+- Prompt cache dies after ~30s idle on zai and 5min on Anthropic: any command
+  that may run longer goes to the background while short turns continue, never
+  a blocking wait
+- Batch shell work into single `&&`-chained calls, run independent tool calls
+  in parallel, and do not narrate between commands - every extra turn re-reads
+  the full context as cache input
+
 # Subagents (Claude Code only)
 
 - Pick a subagent by phase, never by model: each one in `claude/agents/` pins
