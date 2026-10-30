@@ -14,11 +14,12 @@ import { resolve } from "node:path";
 type Args = Record<string, unknown>;
 
 const SKIP = /\.(md|mdx|json|jsonc|ya?ml|toml|txt|lock|svg|html|csv|ini|env|patch|diff)$/i;
-const LINE = /^(\/\/|#(?!!)|--|;;|\*(?!\/))/;
 const BLOCK_OPEN = /^(\/\*|"""|''')/;
+// a fragment can start inside a /* */ block, whose body lines carry only a leading star
+const STAR = /^\*(\s|\/|$)/;
 // the prose rules also read yaml and toml, whose # comments the density rules skip
 const PROSE_SKIP = /\.(md|mdx|json|jsonc|txt|lock|svg|html|csv|ini|env|patch|diff)$/i;
-const BANNER = /^\s*(\/\/|#|--|\/\*|\*)\s*[-=*_#~]{6,}/;
+const BANNER = /^\s*(\/\/|#|--|;;|\/\*|\*)\s*[-=*_#~]{6,}/;
 
 // gloss is the load-bearing signal: this repo's densest real file sits at 0.35,
 // narration bloat at 0.6-0.8. Block and density are loose backstops, set above
@@ -31,8 +32,10 @@ const FLOOR = 8;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 // Claude Code and pi name these differently, so both spellings are probed
+const toolPath = (ti: Args) => str(ti.file_path) || str(ti.notebook_path) || str(ti.path);
+
 function addedLines(ti: Args): { lines: string[]; wholeFile: boolean } {
-	const path = str(ti.file_path) || str(ti.notebook_path) || str(ti.path);
+	const path = toolPath(ti);
 	if (!path || SKIP.test(path)) return { lines: [], wholeFile: false };
 
 	const whole = str(ti.content) || str(ti.new_source);
@@ -52,37 +55,46 @@ function addedLines(ti: Args): { lines: string[]; wholeFile: boolean } {
 	return { lines: out, wholeFile: false };
 }
 
-// spans matter: a docstring body carries no comment marker of its own
-function classify(lines: string[]): boolean[] {
+// markers come from the file's language, so a shell or nix `--flag` line is code, and spans matter: a docstring body has no marker
+function classify(lines: string[], syn: Syntax): boolean[] {
+	const cBlocks = syn.open.test("/*");
 	const flags: boolean[] = [];
 	let closer: string | undefined;
+	let assigned = false;
 	for (const line of lines) {
 		const text = line.trim();
 		if (closer) {
-			flags.push(true);
+			flags.push(!assigned);
 			if (text.includes(closer)) closer = undefined;
 			continue;
 		}
-		const open = BLOCK_OPEN.exec(text)?.[1];
+		const open = syn.open.exec(text);
 		if (!open) {
-			flags.push(LINE.test(text));
+			const comment = syn.line.test(text) || (cBlocks && STAR.test(text));
+			flags.push(comment);
+			const triple = syn.py && !comment ? openTriple(text) : undefined;
+			if (triple) {
+				closer = triple;
+				assigned = true;
+			}
 			continue;
 		}
+		assigned = false;
 		flags.push(true);
-		const end = open === "/*" ? "*/" : open;
-		if (!text.slice(open.length).includes(end)) closer = end;
+		const end = CLOSERS[open[1]] ?? open[1];
+		if (!text.slice(open.index + open[0].length).includes(end)) closer = end;
 	}
 	return flags;
 }
 
 const quote = (line: string) => JSON.stringify(line.trim().slice(0, 70));
 
-function verdict(lines: string[], wholeFile: boolean): string | undefined {
+function verdict(lines: string[], wholeFile: boolean, syn: Syntax): string | undefined {
 	const code = lines.filter((l) => l.trim());
 	if (code.length === 0) return undefined;
-	const flags = classify(code);
+	const flags = classify(code, syn);
 
-	const banner = code.find((l) => BANNER.test(l));
+	const banner = code.find((l, i) => flags[i] && BANNER.test(l));
 	if (banner) return `it adds a section-banner comment, ${quote(banner)}`;
 
 	// a module header is house style, so the per-body rules start below one
@@ -153,39 +165,43 @@ const SYNTAX: [RegExp, Syntax][] = [
 	[/\.(tsx?|mts|cts|jsx?|mjs|cjs)$/i, { line: /^\/\//, open: JSX_BLOCK, eol: SLASH_EOL }],
 	[/\.(svelte|vue)$/i, { line: /^\/\//, open: HTML_BLOCK, eol: SLASH_EOL }],
 	[
-		/\.(cs|java|kts?|go|rs|[ch]|cc|cpp|hpp|swift|scala|proto|dart|php)$/i,
+		/\.(cs|java|kts?|go|rs|[ch]|cc|cpp|hpp|swift|scala|proto|dart)$/i,
 		{ line: /^\/\//, open: C_BLOCK, eol: SLASH_EOL },
 	],
+	[/\.php$/i, { line: /^(\/\/|#(?![[!]))/, open: C_BLOCK, eol: /\s(?:\/\/|#(?!\[))(?:\s|$)/ }],
+	[/\.(tf|hcl)$/i, { line: /^(#(?!!)|\/\/)/, open: C_BLOCK, eol: /\s(?:#|\/\/)(?:\s|$)/ }],
 	[/\.nix$/i, { line: HASH, open: C_BLOCK, eol: HASH_EOL }],
 	[/\.(pyi?|ipynb)$/i, { line: HASH, open: PY_BLOCK, eol: HASH_EOL, py: true }],
 	[/\.(sql|hs|elm)$/i, { line: /^--/, open: C_BLOCK, eol: DASH_EOL }],
 	[/\.lua$/i, { line: /^--/, open: NO_OPEN, eol: DASH_EOL }],
 	[/\.(el|lisp|clj|cljs|scm)$/i, { line: /^;;/, open: NO_OPEN, eol: NO_EOL }],
-	[/\.s?css$/i, { line: /^(?!)/, open: C_BLOCK, eol: NO_EOL }],
+	[/\.css$/i, { line: /^(?!)/, open: C_BLOCK, eol: NO_EOL }],
+	[/\.(scss|sass|less)$/i, { line: /^\/\//, open: C_BLOCK, eol: SLASH_EOL }],
 	[
-		/(\.(sh|bash|zsh|fish|ya?ml|toml|rb|pl|pm|r|exs?|tf|mk)|\.(z|ba)?shrc|(^|\/)(Justfile|Dockerfile|Containerfile|Makefile|\.envrc))$/i,
+		/(\.(sh|bash|zsh|fish|ya?ml|toml|rb|pl|pm|r|exs?|mk)|\.(z|ba)?shrc|(^|\/)(Justfile|Dockerfile|Containerfile|Makefile|\.envrc))$/i,
 		{ line: HASH, open: NO_OPEN, eol: HASH_EOL },
 	],
 ];
-const GENERIC: Syntax = { line: /^(\/\/|#(?!!)|;;)/, open: BLOCK_OPEN, eol: NO_EOL };
+const GENERIC: Syntax = { line: /^(\/\/|#(?!!)|--(?=\s|-|$)|;;)/, open: BLOCK_OPEN, eol: NO_EOL };
 const SHEBANG: [RegExp, string][] = [
 	[/\b(ba|z|da|k)?sh\b|\b(ruby|perl)\b/, "x.sh"],
 	[/\bpython/, "x.py"],
 	[/\b(node|bun|deno|tsx)\b/, "x.ts"],
 ];
 
-function syntaxFor(path: string, text: string): Syntax {
+function syntaxFor(path: string, text: () => string): Syntax {
 	const hit = SYNTAX.find(([re]) => re.test(path));
 	if (hit) return hit[1];
-	const bang = /^#!(.*)/.exec(text)?.[1] ?? "";
+	const bang = /^#!(.*)/.exec(text())?.[1] ?? "";
 	const probe = SHEBANG.find(([re]) => re.test(bang))?.[1];
 	return (probe && SYNTAX.find(([re]) => re.test(probe))?.[1]) || GENERIC;
 }
 
-// an odd count of a triple quote on one line leaves a string open
+// a triple quote right after an expression token opens a string unless the same line closes it
+const TRIPLE_OPENER = /(?:^|[=([{,:]|\breturn|\byield)\s*[rRbBfFuU]{0,2}("""|''')/;
 const openTriple = (text: string): string | undefined => {
-	const q = /"""|'''/.exec(text)?.[0];
-	return q && text.split(q).length % 2 === 0 ? q : undefined;
+	const m = TRIPLE_OPENER.exec(text.replace(/\s#.*$/, ""));
+	return m && !text.slice(m.index + m[0].length).includes(m[1]) ? m[1] : undefined;
 };
 
 function kinds(lines: string[], syn: Syntax): Kind[] {
@@ -321,7 +337,7 @@ function proseHits(ti: Args): string[] {
 	const rec = postEdit(ti, path);
 	if (!rec) return [];
 
-	const syn = syntaxFor(path, rec.post);
+	const syn = syntaxFor(path, () => rec.post);
 	const lines = rec.post.split("\n");
 	const kind = kinds(lines, syn);
 	const preLines = rec.pre.split("\n").map((l) => l.trim());
@@ -358,7 +374,15 @@ function proseHits(ti: Args): string[] {
 export function check(toolInput: Args): Verdict | undefined {
 	if (process.env.COMMENT_GUARD_OFF === "1") return undefined;
 	const added = addedLines(toolInput);
-	const density = verdict(added.lines, added.wholeFile);
+	const path = toolPath(toolInput);
+	const density =
+		added.lines.length > 0
+			? verdict(
+					added.lines,
+					added.wholeFile,
+					syntaxFor(path, () => str(toolInput.content) || readDisk(resolve(path)) || ""),
+				)
+			: undefined;
 	const prose = proseHits(toolInput);
 	return density || prose.length > 0 ? { density, prose } : undefined;
 }
