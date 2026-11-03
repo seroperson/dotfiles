@@ -232,6 +232,11 @@ in
   home.file.".claude/statusline.py" = {
     source = fileReference ./claude/statusline.py;
   };
+  # Claude Code statusLine entry: tees the stdin payload into usagebar's
+  # limits cache and toasts, then renders with statusline.py
+  home.file.".claude/statusline-usagebar" = {
+    source = fileReference ./claude/statusline-usagebar;
+  };
   home.file.".claude/import-pi-session.py" = {
     source = fileReference ./claude/import-pi-session.py;
   };

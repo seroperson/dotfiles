@@ -199,7 +199,7 @@
   "enableArtifact": false,
   "statusLine": {
     "type": "command",
-    "command": "python3 /home/seroperson/.claude/statusline.py",
+    "command": "sh /home/seroperson/.claude/statusline-usagebar",
     "padding": 0
   },
   "enabledPlugins": {
