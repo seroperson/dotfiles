@@ -100,16 +100,20 @@ previous_agent = "ctrl+p"
 reload_config = "prefix+ctrl+e"
 edit_scrollback = "prefix+shift+e" # moved off prefix+e, which zoom took
 
-# usagebar (herdr-agent-usage): direct chords, no prefix - same convention as
-# next/previous_agent above
+# usagebar (herdr-agent-usage): prefix chords. Direct ctrl+shift chords are
+# unusable in Windows Terminal - legacy encoding sends ctrl+shift+letter as
+# the bare control code with the shift dropped, so herdr sees plain ctrl+u
+# and ctrl+m (Enter) instead. After the prefix, WT sends the uppercase
+# letter and herdr's legacy_shifted_ascii_letter_matches recovers shift,
+# the same way prefix+shift+r works
 [[keys.command]]
-key = "ctrl+shift+u"
+key = "prefix+shift+u"
 type = "plugin_action"
 command = "usagebar.open-limits"
 description = "Agent Usage: open limits pane"
 
 [[keys.command]]
-key = "ctrl+shift+m"
+key = "prefix+shift+m"
 type = "plugin_action"
 command = "usagebar.refresh"
 description = "Agent Usage: refresh sidebar meters"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Claude Code statusLine entry. Feeds the stdin payload to usagebar's bridge
+# first, so its limits cache and threshold toasts keep working, then renders
+# the line with statusline.py. usagebar's own summary goes to /dev/null -
+# statusline.py owns the rendered output
+# The plugin root is resolved per call because a usagebar update moves it
+set -u
+
+input=$(cat)
+root=$(jq -r '.[] | select(.plugin_id == "usagebar") | .plugin_root' "$HOME/.config/herdr/plugins.json" 2>/dev/null)
+if [ -n "$root" ] && [ -x "$root/bin/run-statusline.sh" ]; then
+	printf '%s' "$input" | "$root/bin/run-statusline.sh" >/dev/null 2>&1
+fi
+printf '%s' "$input" | python3 "$HOME/.claude/statusline.py"
