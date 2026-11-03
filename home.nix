@@ -16,6 +16,26 @@ let
   inherit (import ./nix/utils.nix { inherit config useSymlinks dotfilesDirectory; sourceDirectory = ./.; })
     fileReference;
 
+  # usagebar fork: upstream herdr-agent-usage plus a z.ai coding-plan
+  # collector (herdr/patches/usagebar--zai-coding-plan.patch), so the Agent
+  # Usage panel renders the credit-quota windows OMP records for z.ai plans
+  # instead of a pay-as-you-go block. Pinned to the rev the installed plugin
+  # tracks; bump rev + patch together when upstream moves
+  usagebarFork = pkgs.buildGoModule {
+    pname = "usagebar";
+    version = "0.5.10+zai.1";
+    src = pkgs.fetchFromGitHub {
+      owner = "senna-lang";
+      repo = "herdr-agent-usage";
+      rev = "0eb3abc607ff7486891a4d1e028a0709b0d278f8";
+      hash = "sha256-uRyvX0bjaRaNVuRKe4rmZ+r5Q5n0+NxQjqdlR6MFc0w=";
+    };
+    patches = [ ./herdr/patches/usagebar--zai-coding-plan.patch ];
+    vendorHash = "sha256-cu6NdsSU1dzy3suV6IrQUpqjYEWAFf45t/mxo3dwAp4=";
+    subPackages = [ "cmd/usagebar" ];
+    env.CGO_ENABLED = "0";
+  };
+
   videoModule = "${homeDirectory}/Development/pekingese/pekingese-showdown/video/nix/default.nix";
 
   # gpg-agent has no reliable PATH when launched on demand, so point it at the
@@ -457,6 +477,11 @@ in
     "herdr/sysstats.sh" = {
       source = fileReference ./herdr/sysstats.sh;
     };
+    # z.ai plan windows for the sidebar's $zai_limit token, driven by the
+    # sysstats tick because usagebar has no zai subscription route
+    "herdr/zai-quota.sh" = {
+      source = fileReference ./herdr/zai-quota.sh;
+    };
     # herdr's omp agent-state integration, vendored from the herdr binary for
     # nix/omp.nix to load as an explicit omp extension
     "herdr/omp-agent-state.ts" = {
@@ -471,6 +496,36 @@ in
       source = fileReference ./herdr/agent-mark;
       recursive = true;
     };
+    # local usagebar fork (see usagebarFork above): manifest + wrapper scripts,
+    # registered by linkHerdrUsagebar; bin/usagebar is the nix-built binary
+    # linked by the same activation, so no gitignored artifact lives here
+    "herdr/usagebar/herdr-plugin.toml" = {
+      source = fileReference ./herdr/usagebar/herdr-plugin.toml;
+    };
+    "herdr/usagebar/bin/open-limits-pane.sh" = {
+      source = fileReference ./herdr/usagebar/bin/open-limits-pane.sh;
+    };
+    "herdr/usagebar/bin/run-limits-pane.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-limits-pane.sh;
+    };
+    "herdr/usagebar/bin/run-notify.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-notify.sh;
+    };
+    "herdr/usagebar/bin/run-setup.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-setup.sh;
+    };
+    "herdr/usagebar/bin/run-status.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-status.sh;
+    };
+    "herdr/usagebar/bin/run-statusline.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-statusline.sh;
+    };
+    "herdr/usagebar/bin/run-update-check.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-update-check.sh;
+    };
+    "herdr/usagebar/bin/run-usagebar.sh" = {
+      source = fileReference ./herdr/usagebar/bin/run-usagebar.sh;
+    };
   };
 
   # the link canonicalizes to the repo checkout, so it survives rebuilds
@@ -478,6 +533,15 @@ in
     config.lib.dag.entryAfter [ "linkGeneration" ]
       ''
         run ${herdrUpstream}/bin/herdr plugin link "$HOME/.config/herdr/agent-mark" > /dev/null || true
+      '';
+
+  # point the forked plugin's bin/usagebar at the nix build and (re)register
+  # it, so a plugin uninstall or a fresh machine lands back on the fork
+  home.activation.linkHerdrUsagebar =
+    config.lib.dag.entryAfter [ "linkGeneration" ]
+      ''
+        ln -sfn ${usagebarFork}/bin/usagebar "$HOME/.config/herdr/usagebar/bin/usagebar"
+        run ${herdrUpstream}/bin/herdr plugin link "$HOME/.config/herdr/usagebar" > /dev/null || true
       '';
 
   nix = {
