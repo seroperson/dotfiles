@@ -252,6 +252,12 @@ in
   home.file.".local/share/bin/claude" = {
     source = fileReference ./claude/claude;
   };
+  home.file.".claude/codex.py" = {
+    source = fileReference ./claude/codex.py;
+  };
+  home.file.".local/share/bin/cliproxyapi" = {
+    source = "${pkgs.unstable.cliproxyapi}/bin/cliproxyapi";
+  };
 
   # pi wraps like claude above, but to re-apply the local extension patches
   # (pi/patches) the moment its own update/install rewrites the tree, instead

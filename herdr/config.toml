@@ -69,13 +69,14 @@ rows = [
   ["workspace", { token = "agent", fg = "#bac2de" }],
   # the contextual default renders $context dim, which is unreadable on the
   # panel background - catppuccin mocha blue, explicitly not dim.
-  # $zcode_limit shares this row, the way claude's own statusline puts the plan
-  # windows right after the context: it is the z.ai spend ("5h: N% · 7d: N%")
-  # published by zcode/hooks/herdr.sh. Deliberately not usagebar's $limit -
-  # that key also carries claude's and pi's windows, so referencing it here
-  # would put the column on every agent's row. Only zcode sets this one, so
-  # every other row renders it as nothing
-  [{ token = "$context", fg = "#89b4fa", dim = false }, { token = "$zcode_limit", fg = "#89dceb", dim = false }],
+  # $zcode_limit is the z.ai spend ("5h: N% · 7d: N%") published by
+  # zcode/hooks/herdr.sh, $zai_limit the same windows for omp and pi panes,
+  # rendered like omp's own footer ("5h 14% (59m) · 7d 37% (5d 19h)") by
+  # herdr/zai-quota.sh from omp's agent.db. Deliberately not
+  # usagebar's $limit - it has no zai subscription route, so on these rows it
+  # carries pay-as-you-go session spend instead of plan quota, and on claude's
+  # rows it would open the column everywhere
+  [{ token = "$context", fg = "#89b4fa", dim = false }, { token = "$zcode_limit", fg = "#89dceb", dim = false }, { token = "$zai_limit", fg = "#89dceb", dim = false }],
   # $limit (plan window / session spend, all agents) stays disabled - restore
   # by adding it to a row above
 ]
