@@ -629,7 +629,7 @@ in
       Install.WantedBy = [ "default.target" ];
     };
     herdr-resume-watcher = {
-      Unit.Description = "Map codex resume panes to herdr sessions (codex 0.165 runs no hooks on resume)";
+      Unit.Description = "Map Codex panes to their locally owned sessions";
       Service = {
         Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin:${pkgs.python3}/bin" ];
         ExecStart = let

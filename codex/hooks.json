@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash '/home/seroperson/.codex/herdr-agent-state.sh' session",
+            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' session",
             "timeout": 10
           }
         ]
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash '/home/seroperson/.codex/herdr-agent-state.sh' session",
+            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' session",
             "timeout": 10
           }
         ]
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh '/home/seroperson/.claude/hooks/herdr-tab-name.sh'",
+            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' stop",
             "timeout": 10
           }
         ]
