@@ -53,11 +53,13 @@ if [ "${1:-}" = "--resume" ] && [ $# -eq 1 ] && [ "$agent" = claude ]; then
   set -- --resume "${session:-god-$(basename "$GOD_ROOT" | sed 's/^\.//')}"
 fi
 
+relay='For explicitly authorized coordinator or peer callbacks, write the message to a file and use `herd relay <exact-session-id> <message-file>`. Require a message-specific receipt. Queued or accepted_while_busy does not mean a new turn started. Do not use raw pane send-text/send-keys or treat an agent_prompted response as application acceptance. An unconfirmed result must be checked or recovered without pasting again.'
+
 # claude, pi and omp take the doctrine as a system prompt; codex has no such
 # flag, so its kickoff message carries it
 case $agent in
   codex) doctrine=() ;;
-  *) doctrine=(--append-system-prompt "$("$herd" prompt)") ;;
+  *) doctrine=(--append-system-prompt "$("$herd" prompt)"$'\n\n'"$relay") ;;
 esac
 
 # `--` keeps a variadic option passed through (--add-dir a b) from swallowing the kickoff
@@ -67,7 +69,7 @@ for arg in "$@"; do
 done
 if [ "$agent" = codex ] && [ ${#kickoff[@]} -gt 0 ]; then
   # codex takes one positional prompt, so doctrine and kickoff ride in it together
-  kickoff=("$(printf '%s\n\n%s' "$("$herd" prompt)" "${kickoff[0]}")")
+  kickoff=("$(printf '%s\n\n%s\n\n%s' "$("$herd" prompt)" "$relay" "${kickoff[0]}")")
 fi
 
 case $agent in

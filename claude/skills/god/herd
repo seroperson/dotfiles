@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SKILL_DIR))
+import submission
 ROUTING = SKILL_DIR / "routing.md"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "god"
 GITIGNORE = "*.lock\n**/watch/\n"
@@ -44,8 +46,11 @@ class HerdrError(Exception):
         self.code = code
 
 
-def herdr(*args, parse=True):
-    p = subprocess.run(["herdr", *args], capture_output=True, text=True)
+def herdr(*args, parse=True, timeout=None):
+    try:
+        p = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise HerdrError("timeout", "Herdr response timed out; submission may have been written") from None
     if p.returncode != 0:
         try:
             err = json.loads(p.stderr or p.stdout)["error"]
@@ -201,21 +206,24 @@ def agent_wait(target, states, timeout_ms):
 def resolve(root, name, w):
     """the live agent of a worker, re-binding it after a restart or crash-restore cleared its name"""
     agent = agent_get(name)
-    if agent:
+    session = w.get("session")
+    if agent and (not session or (agent.get("agent_session") or {}).get("value") == session) and (not w.get("kind") or agent.get("agent") == w["kind"]):
         if agent["pane_id"] != w["pane"]:
             update(root, name, pane=agent["pane_id"], tab=agent.get("tab_id"))
             w["pane"] = agent["pane_id"]
         return agent
-    session = w.get("session")
     # never match by cwd: the user's own unnamed agents share worktrees with workers
-    match = next((a for a in herdr("agent", "list")["agents"] if session and not a.get("name")
-                  and (a.get("agent_session") or {}).get("value") == session), None)
-    if not match:
+    matches = [a for a in herdr("agent", "list")["agents"] if session
+               and (a.get("agent_session") or {}).get("value") == session
+               and (not w.get("kind") or a.get("agent") == w["kind"])]
+    if len(matches) != 1:
         return None
-    try:
-        herdr("agent", "rename", match["pane_id"], name)
-    except HerdrError:
-        return None
+    match = matches[0]
+    if not match.get("name") and not agent:
+        try:
+            herdr("agent", "rename", match["pane_id"], name)
+        except HerdrError:
+            return None
     update(root, name, pane=match["pane_id"], tab=match.get("tab_id"), restored=True)
     w.update(pane=match["pane_id"], restored=True)
     return match
@@ -617,38 +625,37 @@ def stage_send(root, name, w, body, args, agent=None):
 def deliver(root, name, w):
     line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
     try:
-        herdr("agent", "prompt", name, line, "--wait", "--until", "working", "--until", "blocked",
-              "--timeout", "30000")
-    except HerdrError as e:
-        if not delivered(name, w):
-            update(root, name, state="unconfirmed")
-            auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
-            raise Fail(f"delivery unconfirmed ({e}); herd read {name}, then herd send {name} --retry",
-                       EXIT["unconfirmed"])
+        result = submission.submit(herdr, w.get("session"), line, STATE_HOME.parent / "god-relay",
+                                   recover_only=w.get("state") == "unconfirmed", agent_kind=w.get("kind"))
+    except (HerdrError, submission.Unconfirmed, OSError) as error:
+        result = {"state": "unconfirmed", "next": str(error)}
+    if result["state"] not in submission.ACCEPTED:
+        update(root, name, state="unconfirmed")
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
+        raise Fail(f"delivery unconfirmed; {result.get('next')}. Recheck with herd send {name} --retry; it will not paste again",
+                   EXIT["unconfirmed"])
     update(root, name, state="working")
     auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered")
     out({"name": name, "seq": w["seq"], "report": w["report"],
+         "delivery": result["state"], "evidence": result.get("evidence"),
          "next": f"herd wait {name}  (Bash run_in_background)"})
-
-
-def delivered(name, w):
-    agent = agent_get(name)
-    if not agent:
-        raise Fail(f"{name} is not running (herd status)", EXIT["gone"])
-    if agent.get("agent_status") in ("working", "blocked") or agent.get("revision") != w.get("revision"):
-        return True
-    return Path(w["brief"]).name in screen(name, 40)
 
 
 def retry_send(root, name, w):
     if w.get("state") != "unconfirmed":
         raise Fail(f"nothing unconfirmed to retry for {name}")
-    if delivered(name, w):
-        update(root, name, state="working")
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered")
-        out({"name": name, "seq": w["seq"], "report": w["report"], "note": "it had arrived, not resent"})
-        return
     deliver(root, name, w)
+
+
+def cmd_relay(args):
+    try:
+        result = submission.submit(herdr, args.session, Path(args.message_file).expanduser().read_text().strip(),
+                                   STATE_HOME.parent / "god-relay", recover_only=args.recover)
+    except (submission.Unconfirmed, HerdrError, OSError) as error:
+        raise Fail(str(error), EXIT["unconfirmed"]) from error
+    out(result)
+    if result["state"] == "unconfirmed":
+        raise SystemExit(EXIT["unconfirmed"])
 
 
 def cmd_save(args):
@@ -1172,9 +1179,14 @@ def main():
     p.add_argument("brief", nargs="?")
     p.add_argument("--read-only", action="store_true")
     p.add_argument("--allow-commit", action="store_true", help="hunt-re, or when the user asked")
-    p.add_argument("--retry", action="store_true", help="resend an unconfirmed delivery")
+    p.add_argument("--retry", action="store_true", help="check or recover an unconfirmed delivery without pasting again")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_send)
+    p = sub.add_parser("relay", help="send an explicitly authorized callback to an exact session without state commits")
+    p.add_argument("session")
+    p.add_argument("message_file")
+    p.add_argument("--recover", action="store_true", help="only check receipts or submit this exact existing draft")
+    p.set_defaults(fn=cmd_relay)
     p = sub.add_parser("save", help="commit the state dir now, after your own brief or plan.md edits")
     p.add_argument("-m", "--message", help="what changed")
     p.set_defaults(fn=cmd_save)

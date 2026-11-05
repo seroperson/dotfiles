@@ -90,7 +90,7 @@ A brief stands alone - the worker has none of your context:
 | 4 | wait | screen frozen for `--stuck` minutes | `herd read`; re-arm if it is legitimately waiting, else decide or ask |
 | 5 | wait | settled for `--quiet` seconds, no report | `herd read`; if it just forgot, send a short brief asking for the report |
 | 6 | wait, send | worker gone | tell the user; respawn only if the task still matters |
-| 7 | wait, send, close | the user is looking at that worker | leave it; ask the user before touching it; re-arm `herd wait <name> --quiet 1800` so its report is still caught |
+| 7 | wait, send, close | the user is looking at that worker | send: do not hold the brief, resend it with `--force` and arm `herd wait`; wait: re-arm `herd wait <name> --quiet 1800` so its report is still caught; close: ask the user first |
 | 8 | wait | replaced by a newer send or init | ignore |
 | 9 | wait | herdr server unreachable | check `herdr status`, tell the user |
 | 64 | any | usage error | fix the command, never read it as a worker state |
@@ -125,7 +125,9 @@ A brief stands alone - the worker has none of your context:
 
 ## Sharing the fleet
 
-- HUMAN `focused` in `herd status` means the user may be mid-conversation with that worker: ask first
+- HUMAN `focused` in `herd status` only means the user's view is on that worker: it never holds a brief
+  or a follow-up, so send it (`--force` past exit 7) and say so in your update. Ask first only before
+  closing or steering away a worker the user is focused on
 - The user's own turns in a worker are new information: re-read its report or diff before assuming
 - A `(restored)` worker came back after a crash with an unknown model and guards: collect its report or
   diff, close it, spawn fresh

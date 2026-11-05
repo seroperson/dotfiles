@@ -1,0 +1,12 @@
+{
+  "type": "message",
+  "id": "fixture-user",
+  "parentId": "fixture-parent",
+  "timestamp": "2026-11-01T23:22:17.074Z",
+  "runtime": {"version": "18.12.6"},
+  "message": {
+    "role": "user",
+    "content": [{"type": "text", "text": "Read /tmp/unique-task-1.md"}],
+    "timestamp": 1793575337074
+  }
+}

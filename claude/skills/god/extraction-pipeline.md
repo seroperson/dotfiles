@@ -18,9 +18,11 @@ as an absolute path in every message.
   brief below first
 - The loothole agent is the owner's LootHole session, not a herd worker. You message it
   at stages 2, 6 and 8 only: write `<state>/briefs/msg-loothole-<slug>-<stage>.md`, check
-  `herd status --all` that nobody is typing in that pane, run `herdr agent prompt <pane>
-  "Read <file> and act on it"`, arm `herdr agent wait <pane>` with `run_in_background`,
-  and on its return check that the report file exists
+  `herd status --all` that nobody is typing in that pane, write the callback text to a
+  message file and run `herd relay <exact-session-id> <message-file>`. Require a message-specific
+  receipt, then check the report file when the agent finishes. Queued or accepted while busy
+  does not mean a new turn started. An unconfirmed
+  relay must be checked or recovered without pasting it again
 - The owner may start or steer a game from the LootHole session. The loothole agent then
   writes `<state>/reports/loothole-<slug>-request.md`, the owner's words verbatim, and
   messages your session. Act on it within this playbook as the owner's request; the gates
@@ -107,7 +109,11 @@ section named in Scope.
   in the order of SPEC.md, "The DONE report"
 - Scope: skill `game-extract`; writes only under `~/hunt-re/<slug>/`; adds a line per
   tool in "approved for every game" to `extraction-protocol/APPROVED.md`
-- Out of scope: the LootHole tree, the site's hero image
+- Out of scope: the LootHole tree, the site's hero image, the game's fonts (the export
+  fonts step is always in `dropped_steps`)
+
+The owner, 2026-11-05: "We must not use game's own fonts." Sites keep LootHole's own open
+fonts from `loothole/shared/fonts/`; no game font enters a delivery or a site tree.
 
 ### Rerun (stage 8), to `re-<slug>`
 
@@ -138,6 +144,7 @@ site needs into your own tree). The owner approved the preview: "<G2 answer>".
 <the worker's DONE report counts, pasted>
 Build the game's pages, then write <state>/reports/loothole-<slug>-import.md: what is
 live on the demo, at which address, and every object or category that did not import.
+Never use the game's own fonts: the site keeps LootHole's fonts from loothole/shared/fonts/.
 ```
 
 ### Re-import (stage 8), to the loothole agent
