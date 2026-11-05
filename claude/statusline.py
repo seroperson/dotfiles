@@ -2,11 +2,13 @@
 # Vendored from github.com/lbenothman/claude-code-statusline (MIT, (c) 2025 Ben
 # Othman Lotfi) and heavily extended: per-provider usage (DeepSeek balance, z.ai
 # quota windows), response caching and linked-worktree display
+import hashlib
 import json
 import os
 import platform
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -56,15 +58,20 @@ def main():
 
     # Extract fields
     cwd = data.get("workspace", {}).get("current_dir") or data.get("cwd", "")
-    model = data.get("model", {}).get("display_name", "")
+    model_data = data.get("model") or {}
 
     # Fetch usage from whichever provider is serving this session
     provider = detect_provider()
+    model_id = model_data.get("id") or ""
+    model = model_id if provider == "codex" and model_id.startswith("gpt-") else model_data.get("display_name")
+    model = model or model_data.get("display_name") or model_data.get("id") or os.environ.get("ANTHROPIC_MODEL", "")
     rate_limits = data.get("rate_limits")
     # stdin only carries rate_limits after the first API response, so the
     # OAuth fetch stays as the fallback
     if provider == "anthropic" and rate_limits:
         usage_str = format_usage(provider, rate_limits_to_usage(rate_limits))
+    elif provider == "codex":
+        usage_str = get_usage_str(provider)
     else:
         token = get_token(provider)
         if token:
@@ -78,7 +85,7 @@ def main():
     if ctx:
         parts.append(ctx)
 
-    session = get_session_str(data)
+    session = get_session_str(data, provider)
     if session:
         parts.append(session)
 
@@ -98,35 +105,50 @@ def main():
 
 
 def get_context_str(context_window: dict) -> str | None:
+    usage = context_window.get("current_usage")
+    tokens = (sum(usage.get(key) or 0 for key in (
+        "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+    )) if usage is not None else context_window.get("total_input_tokens") or 0)
+    size = context_window.get("context_window_size") or 0
     percentage = context_window.get("used_percentage")
+    if percentage is None and usage is not None and size:
+        percentage = 100 * tokens / size
     if percentage is None:
         return None
-    tokens = context_window.get("total_input_tokens") or 0
     if tokens >= CONTEXT_TOKENS_HIGH:
         color = RED
     elif tokens >= CONTEXT_TOKENS_MEDIUM:
         color = YELLOW
     else:
         color = GREEN
-    return f"ctx: {color}{percentage:.0f}% ({tokens / 1000:.0f}k){RESET}"
+    capacity = f"/{size / 1000:g}k" if size else ""
+    return f"ctx: {color}{percentage:.0f}% ({tokens / 1000:.0f}k{capacity}){RESET}"
 
 
 def rate_limits_to_usage(rate_limits: dict) -> dict:
     return {
         window: {"utilization": (rate_limits.get(window) or {}).get("used_percentage")}
         for window in ("five_hour", "seven_day")
+        if (rate_limits.get(window) or {}).get("used_percentage") is not None
     }
 
 
-def get_session_str(data: dict) -> str | None:
+def get_session_str(data: dict, provider: str = "anthropic") -> str | None:
     parts = []
     cost = (data.get("cost") or {}).get("total_cost_usd")
-    if cost is not None:
+    if cost is not None and provider != "codex":
         parts.append(f"${cost:.2f}")
 
     cache = data.get("prompt_cache") or {}
     hit_ratio = cache.get("hit_ratio")
-    if cache.get("warm") is False:
+    if hit_ratio is None:
+        usage = (data.get("context_window") or {}).get("current_usage") or {}
+        tokens = sum(usage.get(key) or 0 for key in (
+            "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"
+        ))
+        if tokens:
+            hit_ratio = (usage.get("cache_read_input_tokens") or 0) / tokens
+    if cache.get("warm") is False and provider != "codex":
         parts.append(f"cache: {YELLOW}cold{RESET}")
     elif hit_ratio is not None:
         percentage = hit_ratio * 100
@@ -166,11 +188,9 @@ def get_worktree(cwd: str) -> str | None:
 
 
 def detect_provider() -> str:
-    """Which vendor is serving this session, inferred from the alias's env override.
-
-    An unrecognised base URL falls back to "anthropic" - that keeps behaviour
-    unchanged for any override this script hasn't been taught about.
-    """
+    provider = os.environ.get("CLAUDE_CODE_USAGE_PROVIDER")
+    if provider in {"codex", *USAGE_APIS}:
+        return provider
     base = os.environ.get("ANTHROPIC_BASE_URL", "")
     if "deepseek" in base:
         return "deepseek"
@@ -238,7 +258,7 @@ def get_access_token_linux() -> str | None:
         return None
 
 
-def get_usage_str(provider: str, token: str) -> str:
+def get_usage_str(provider: str, token: str | None = None) -> str:
     """Usage string, cached to stay under the /oauth/usage rate limit.
 
     Serve a cached value within the TTL, only hit the API when it's stale, and on
@@ -246,8 +266,9 @@ def get_usage_str(provider: str, token: str) -> str:
     value instead of flashing "N/A".
     """
     cached = read_usage_cache(provider)
-    if cached and (time.time() - cached["ts"]) < USAGE_CACHE_TTL:
-        return format_usage(provider, cached["data"])
+    if cached and (time.time() - cached.get("checked_at", cached["ts"])) < USAGE_CACHE_TTL:
+        stale = " (stale)" if cached["data"] and time.time() - cached["ts"] >= USAGE_CACHE_TTL else ""
+        return format_usage(provider, cached["data"]) + stale
 
     usage_data = fetch_usage(provider, token)
     if usage_data:
@@ -255,8 +276,10 @@ def get_usage_str(provider: str, token: str) -> str:
         return format_usage(provider, usage_data)
 
     if cached:  # refresh failed - reuse the last known good value
-        return format_usage(provider, cached["data"])
-    return f"{RED}{'ds' if provider == 'deepseek' else 'Usage'}: N/A{RESET}"
+        write_usage_cache(provider, cached["data"], ts=cached["ts"])
+        return format_usage(provider, cached["data"]) + (" (stale)" if cached["data"] else "")
+    write_usage_cache(provider, None)
+    return format_usage(provider, None)
 
 
 def cache_path(provider: str) -> Path:
@@ -264,6 +287,14 @@ def cache_path(provider: str) -> Path:
     # numbers until the TTL expired. Anthropic keeps the original name.
     if provider == "anthropic":
         return USAGE_CACHE_PATH
+    if provider == "codex":
+        try:
+            auth = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "auth.json"
+            account = (json.loads(auth.read_text()).get("tokens") or {}).get("account_id", "")
+            if account:
+                provider += "_" + hashlib.sha256(account.encode()).hexdigest()[:12]
+        except (OSError, ValueError):
+            pass
     return USAGE_CACHE_PATH.with_name(f".statusline_usage_cache_{provider}.json")
 
 
@@ -278,20 +309,29 @@ def read_usage_cache(provider: str) -> dict | None:
     return None
 
 
-def write_usage_cache(provider: str, data: dict) -> None:
-    # Atomic write so a concurrent statusline never reads a half-written file.
+def write_usage_cache(provider: str, data: dict | None, ts: float | None = None) -> None:
+    temporary = None
     try:
         path = cache_path(provider)
-        tmp = path.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump({"ts": time.time(), "data": data}, f)
-        tmp.replace(path)
+        now = time.time()
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+            temporary = Path(f.name)
+            json.dump({"ts": now if ts is None else ts, "checked_at": now, "data": data}, f)
+        temporary.replace(path)
     except OSError:
         pass
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
-def fetch_usage(provider: str, token: str) -> dict | None:
-    """Fetch usage data from the provider's own API."""
+def fetch_usage(provider: str, token: str | None) -> dict | None:
+    if provider == "codex":
+        from codex import account_request
+        try:
+            return account_request("account/rateLimits/read")
+        except (OSError, ValueError, RuntimeError):
+            return None
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -327,47 +367,59 @@ def format_deepseek_usage(usage_data: dict) -> str:
 
 
 def format_zai_usage(usage_data: dict) -> str:
-    """Coding Plan quota windows, soonest reset first (5h before the weekly one)."""
     limits = (usage_data.get("data") or {}).get("limits") or []
     limits = sorted(limits, key=lambda limit: limit.get("nextResetTime") or 0)
-    if not limits:
-        return f"{RED}Quota: N/A{RESET}"
-
-    parts = []
+    windows = []
     for limit in limits:
-        allowance = limit.get("usage") or 0
-        remaining = limit.get("remaining") or 0
-        percentage = 100 * (allowance - remaining) / allowance if allowance else 0
+        percentage = limit.get("percentage")
+        if percentage is None:
+            allowance = limit.get("usage")
+            remaining = limit.get("remaining")
+            if allowance and remaining is not None:
+                percentage = 100 * (allowance - remaining) / allowance
         label = f"{limit.get('number', '?')}{ZAI_UNITS.get(limit.get('unit'), '?')}"
-        parts.append(
-            f"{label}: {get_usage_color(percentage)}{percentage:.0f}%{RESET}"
-        )
-    return " | ".join(parts)
+        windows.append((label, percentage))
+    return format_windows(windows)
 
 
-def format_usage(provider: str, usage_data: dict) -> str:
-    """Format usage data for statusline display."""
+def format_codex_usage(usage_data: dict) -> str:
+    limits = (usage_data.get("rateLimitsByLimitId") or {}).get("codex") or usage_data.get("rateLimits") or {}
+    windows = []
+    for key in ("primary", "secondary"):
+        window = limits.get(key) or {}
+        minutes = window.get("windowDurationMins")
+        if minutes and minutes % 1440 == 0:
+            label = f"{minutes // 1440}d"
+        elif minutes and minutes % 60 == 0:
+            label = f"{minutes // 60}h"
+        elif minutes:
+            label = f"{minutes}m"
+        else:
+            label = key
+        windows.append((label, window.get("usedPercent")))
+    return format_windows(windows)
+
+
+def format_windows(windows: list[tuple[str, float | None]]) -> str:
+    parts = [f"{label}: {get_usage_color(percentage)}{percentage:.0f}%{RESET}"
+             for label, percentage in windows if percentage is not None]
+    return " | ".join(parts) if parts else f"{RED}Usage: N/A{RESET}"
+
+
+def format_usage(provider: str, usage_data: dict | None) -> str:
     if not usage_data:
-        return f"{RED}Usage: N/A{RESET}"
+        return f"{RED}{'ds' if provider == 'deepseek' else 'Usage'}: N/A{RESET}"
 
     if provider == "deepseek":
         return format_deepseek_usage(usage_data)
     if provider == "zai":
         return format_zai_usage(usage_data)
-
-    # Extract 5-hour and 7-day limits
-    five_hour_usage = usage_data.get("five_hour", {})
-    weekly_usage = usage_data.get("seven_day", {})
-
-    five_hour_percentage = five_hour_usage.get("utilization", 0) or 0
-    weekly_percentage = weekly_usage.get("utilization", 0) or 0
-
-    five_hour_str = (
-        f"{get_usage_color(five_hour_percentage)}{five_hour_percentage:.0f}%{RESET}"
-    )
-    weekly_str = f"{get_usage_color(weekly_percentage)}{weekly_percentage:.0f}%{RESET}"
-
-    return f"5h: {five_hour_str} | 7d: {weekly_str}"
+    if provider == "codex":
+        return format_codex_usage(usage_data)
+    return format_windows([
+        (label, (usage_data.get(key) or {}).get("utilization"))
+        for key, label in (("five_hour", "5h"), ("seven_day", "7d"))
+    ])
 
 
 def get_usage_color(percentage: float) -> str:
