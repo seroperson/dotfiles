@@ -20,4 +20,11 @@ if (( ${argv[(Ie)--video]} )); then
 elif (( ${argv[(Ie)--capcut]} )); then
   argv=(--plugin-dir "$HOME/.local/share/capcut-cli" "${(@)argv:#--capcut}")
 fi
+for (( i = 1; i <= $#; i++ )); do
+  [[ ${argv[i]} == -- ]] && break
+  if [[ ${argv[i]} == --codex ]]; then
+    argv[i]=()
+    exec python3 "$HOME/.claude/codex.py" "$@"
+  fi
+done
 exec "$HOME/.nix-profile/bin/claude" "$@"

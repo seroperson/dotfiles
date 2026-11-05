@@ -1,8 +1,10 @@
 #!/usr/bin/env zsh
-# herdr starts codex panes without an interactive shell, so the proxy
-# auto-detect from .zshrc never runs there and API requests leave WSL
-# unproxied (403). Detect here, then exec the real binary
-
-source "$HOME/.config/zsh/proxy.zsh"
-_proxy_auto_enable
+if [[ -f "$HOME/.config/zsh/proxy.zsh" ]]; then
+  source "$HOME/.config/zsh/proxy.zsh"
+  _proxy_auto_enable
+fi
+if [[ ${HERDR_ENV:-} = 1 ]]; then
+  # The shared daemon inherits one pane's environment for every session
+  set -- --no-daemon "$@"
+fi
 exec "$HOME/.nix-profile/bin/codex" "$@"

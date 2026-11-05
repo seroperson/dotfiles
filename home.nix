@@ -409,8 +409,7 @@ in
     config.lib.file.mkOutOfStoreSymlink
       "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills";
 
-  # same missing-proxy problem as the claude wrapper above
-  home.file.".local/share/bin/codex" = pkgs.lib.mkIf proxy {
+  home.file.".local/share/bin/codex" = {
     source = fileReference ./codex/codex;
   };
 
