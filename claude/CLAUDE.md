@@ -15,6 +15,8 @@
 
 # Style
 
+- Write clear text with normal spacing, including messages to other agents;
+  never join words or remove spaces to save tokens
 - Never add `.` in one-line comments or documentation.
 - Never use `—` long dash in comments or documentation, use just a single dash
   `-`.
@@ -97,6 +99,20 @@ a smaller function.
 - Batch shell work into single `&&`-chained calls, run independent tool calls
   in parallel, and do not narrate between commands - every extra turn re-reads
   the full context as cache input
+
+# Agent limits and reuse
+
+- Use at most 5 agent sessions per logical project, counting coordinators and
+  workers across tools, panes and worktrees, including idle sessions kept for reuse
+- Hull Rupture is one project; the loothole root is another project
+  Categories, subtasks, branches and worktrees do not create separate allowances
+- Before delegating, inspect existing live and resumable sessions, their recent
+  tasks, reports, relevant knowledge and current workload, then reuse the most
+  suitable session rather than choosing only by its name or whether it is idle
+- Spawn only when no existing session is suitable and the project is below the
+  limit; otherwise queue the work or wait for a suitable session to become free
+  Do not interrupt ongoing work, discard session history or rename agents to
+  bypass the limit
 
 # Subagents (Claude Code only)
 

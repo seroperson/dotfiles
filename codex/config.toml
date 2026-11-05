@@ -60,13 +60,19 @@ trusted_hash = "sha256:ca8130d94ba9b2ac1648b86857bd25cc9005d7cb6bafc9f479f4caee0
 trusted_hash = "sha256:158531f587348a37a1bb4926883a4051be0db00fea9c5ca2a65759e192adfd6d"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:session_start:0:0"]
-trusted_hash = "sha256:cde8987e33601f21cf8cb751c99ba9cc416abb7bd7c9ac41382b162112384297"
+trusted_hash = "sha256:7993c3cc81ec799e888b9ab6b74dbf6116601f1205f804434b5eb99d1fecd439"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:stop:0:0"]
-trusted_hash = "sha256:9d0604e2d96c8d930f40229b4e686889659ab462995cc719f08e01334e38ba06"
+trusted_hash = "sha256:7dcede731a14e7cde731a5ecb8b197e0c17fbfad611d930cf2371ea5effeb43e"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:pre_tool_use:0:5"]
 trusted_hash = "sha256:59816061f33c696c0a4ea6ae7932fa5982d20b36cbabb8713f381cb581c81f14"
 
 [hooks.state."/home/seroperson/.codex/hooks.json:user_prompt_submit:0:0"]
-trusted_hash = "sha256:5e63fba627091ee5eed513a842ff60ee7e98450a1695f536db57975d8ee92371"
+trusted_hash = "sha256:fa4545c7c5ef5b8e0160129a8cb7c52bf0fe05242a3936cac7c0a64d6c090ea9"
+
+[hooks.state."/home/seroperson/.dotfiles/.codex/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:8f2c8b944ec9dbd244a41f763818c30d2aa466ea711d4ddf20d01fbeb7dc5c0c"
+
+[notice]
+hide_rate_limit_model_nudge = true

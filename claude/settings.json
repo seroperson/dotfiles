@@ -259,6 +259,9 @@
     },
     "claude-opus-5-5": {
       "effortLevel": "xhigh"
+    },
+    "gpt-6.1-sol": {
+      "effortLevel": "xhigh"
     }
   },
   "promptSuggestionEnabled": false,
