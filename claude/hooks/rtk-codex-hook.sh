@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# codex 0.165 only accepts rewrites as hookSpecificOutput{hookEventName,
-# permissionDecision:allow, updatedInput}; nixpkgs rtk 1.1.0 emits that shape
-# for some payloads and a flat top-level shape for others, which codex rejects
-# with a "Hook failed - invalid JSON" banner. Flat verdicts are rewrapped into
-# the nested one here; anything else rtk emits is dropped: silence means allow.
 set -uo pipefail
 
 RTK="$HOME/.nix-profile/bin/rtk"
 
-out=$("$RTK" hook codex 2>/dev/null) || exit 0
+# Codex's Bash hooks use the Claude payload shape
+out=$("$RTK" hook claude 2>/dev/null) || exit 0
 [ -n "$out" ] || exit 0
 
 printf '%s' "$out" | python3 -c '
@@ -23,7 +19,11 @@ if not isinstance(data, dict):
     sys.exit(0)
 nested = data.get("hookSpecificOutput")
 if isinstance(nested, dict) and nested.get("hookEventName") == "PreToolUse":
-    sys.stdout.write(raw)
+    if "updatedInput" in nested:
+        if not isinstance(nested["updatedInput"], dict) or nested.get("permissionDecision") not in (None, "allow"):
+            sys.exit(0)
+        nested["permissionDecision"] = "allow"
+    print(json.dumps(data))
     sys.exit(0)
 if data.get("permissionDecision") == "allow" and isinstance(data.get("updatedInput"), dict):
     print(json.dumps({"hookSpecificOutput": {

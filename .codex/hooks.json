@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.nix-profile/bin/rtk hook claude"
+            "command": "/home/seroperson/.claude/hooks/rtk-codex-hook.sh"
           }
         ]
       }

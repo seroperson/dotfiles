@@ -164,8 +164,13 @@ class RegistrationTests(unittest.TestCase):
                 "permissionDecisionReason": "RTK auto-rewrite",
                 "updatedInput": flat["updatedInput"],
             }}
+            missing_allow = {"hookSpecificOutput": {
+                key: value for key, value in verdict["hookSpecificOutput"].items()
+                if key != "permissionDecision"
+            }}
             for body, expected in [
                 (f"#!/bin/sh\nprintf '%s' '{json.dumps(verdict)}'\n", verdict),
+                (f"#!/bin/sh\nprintf '%s' '{json.dumps(missing_allow)}'\n", verdict),
                 ("#!/bin/sh\nexit 0\n", None),
                 ("#!/bin/sh\necho 'rtk: database is locked'\n", None),
                 # a legacy top-level decision beside a valid nested verdict is
