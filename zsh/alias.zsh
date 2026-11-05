@@ -270,12 +270,10 @@ ompz() {
     omp --model zai/glm-5.3-flash:high "$@"
 }
 
-# Resolve a session id, id prefix or .jsonl path across the omp, pi and claude
-# stores; prints <agent>:<path>, newest match wins on id collisions between
-# omp and pi (same file format, same naming)
+# Codex lookup is opt-in because picr and ompcr do not import Codex rollouts
 _session_resolve() {
 	emulate -L zsh
-	local arg=$1 f
+	local arg=$1 f codex_sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
 	if [[ $arg == *.jsonl ]]; then
 		f=${~arg}
 		[[ -f $f ]] || { print -u2 "session file not found: $arg"; return 1 }
@@ -286,6 +284,11 @@ _session_resolve() {
 			~/.pi/agent/sessions/*/*_${arg}*.jsonl(N)
 			~/.claude/projects/*/${arg}*.jsonl(N)
 		)
+		if [[ ${2:-} == codex ]]; then
+			for f in "$codex_sessions"/*/*/*/rollout-*.jsonl(N); do
+				[[ ${${f:t:r}[-36,-1]} == "$arg"* ]] && matches+=( "$f" )
+			done
+		fi
 		(( $#matches )) || { print -u2 "no session matches $arg"; return 1 }
 		f=$(command ls -t -- "${matches[@]}" | head -1)
 	fi
@@ -293,6 +296,9 @@ _session_resolve() {
 		$HOME/.omp/agent/sessions/*)	print omp:$f ;;
 		$HOME/.pi/agent/sessions/*)	print pi:$f ;;
 		$HOME/.claude/projects/*)	print claude:$f ;;
+		"$codex_sessions"/*)
+			[[ ${2:-} == codex ]] || { print -u2 "Codex import is only supported by claudecr"; return 1 }
+			print -r -- "codex:$f" ;;
 		*)	print -u2 "cannot tell which agent owns $f"; return 1 ;;
 	esac
 }
@@ -391,10 +397,6 @@ ompcr() {
 	esac
 }
 
-# Continue any omp, pi or claude session in Claude Code: the two pi-format
-# stores go through the converter below, claude resumes natively. No args:
-# claudex's resume picker. Flags after the session (--mode/--turns) reach the
-# converter; extra args are meaningless once claudex opens
 claudecr() {
 	emulate -L zsh
 	if (( $# == 0 )); then
@@ -402,13 +404,13 @@ claudecr() {
 		return
 	fi
 	local resolved
-	resolved=$(_session_resolve "$1") || return
+	resolved=$(_session_resolve "$1" codex) || return
 	local kind=${resolved%%:*} src=${resolved#*:}
 	shift
 	case $kind in
 	claude)
 		claudex --resume "${src:t:r}" "$@" ;;
-	pi|omp)
+	pi|omp|codex)
 		local id
 		id=$(python3 "$HOME/.claude/import-pi-session.py" "$src" "$@") || return
 		claudex --resume "$id" ;;

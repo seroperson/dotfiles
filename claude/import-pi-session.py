@@ -14,7 +14,7 @@ TRUNCATE = 4000
 
 
 def fail(message):
-    sys.exit(f"claudexpr: {message}")
+    sys.exit(f"claudecr: {message}")
 
 
 def resolve(source):
@@ -68,7 +68,50 @@ def active_path(path):
 def text_of(content):
     if isinstance(content, str):
         return content
-    return "\n".join(b.get("text", "") for b in content or [] if b.get("type") == "text")
+    return "\n".join(b.get("text", "") for b in content or [] if b.get("type") in ("text", "input_text", "output_text", "Text"))
+
+
+def parse_codex(path, strict):
+    records, summary = [], None
+    for line in path.read_text().splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("type") == "compacted":
+            payload = entry.get("payload", {})
+            summary = payload.get("message")
+            records = [{"type": "response_item", "payload": item, "timestamp": entry.get("timestamp")}
+                       for item in payload.get("replacement_history") or []]
+        else:
+            records.append(entry)
+    canonical = any(e.get("type") == "response_item" and e.get("payload", {}).get("type") == "message"
+                    and e["payload"].get("role") in ("user", "assistant") for e in records)
+    turns, stats = [], {"toolCall": 0, "toolResult": 0}
+    for entry in records:
+        payload = entry.get("payload") or {}
+        kind = payload.get("type")
+        role, text = None, ""
+        if entry.get("type") == "response_item":
+            if kind == "message" and payload.get("role") in ("user", "assistant"):
+                role, text = payload["role"], text_of(payload.get("content"))
+            elif kind in ("function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output"):
+                output = kind.endswith("_output")
+                stats["toolResult" if output else "toolCall"] += 1
+                if strict:
+                    role, text = "assistant", f"[codex {kind}] {json.dumps(payload)[:TRUNCATE]}"
+        elif entry.get("type") == "event_msg" and not canonical:
+            if kind in ("user_message", "agent_message"):
+                role = "user" if kind == "user_message" else "assistant"
+                text = payload.get("message", "")
+            elif kind == "item_completed":
+                item = payload.get("item") or {}
+                if item.get("type") in ("UserMessage", "AgentMessage"):
+                    role = "user" if item["type"] == "UserMessage" else "assistant"
+                    text = text_of(item.get("content"))
+        if role and text.strip():
+            turns.append({"role": role, "text": text.strip(), "timestamp": entry.get("timestamp") or datetime.now(timezone.utc).isoformat(), "model": "codex"})
+    return turns, stats, summary
 
 
 def parse(branch, strict):
@@ -110,26 +153,38 @@ def parse(branch, strict):
 
 def main():
     parser = argparse.ArgumentParser(prog="claudecr")
-    parser.add_argument("session", help="pi session id, id prefix or .jsonl path")
+    parser.add_argument("session", help="pi/omp session id or pi/omp/Codex .jsonl path")
     parser.add_argument("--mode", choices=["compact", "strict"], default="compact")
     parser.add_argument("--turns", type=int, default=60)
     args = parser.parse_args()
 
     source = resolve(args.session)
-    branch, summary = active_path(source)
-    turns, stats = parse(branch, args.mode == "strict")
+    source_kind = "pi"
+    with source.open() as stream:
+        for line in stream:
+            try:
+                first = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            source_kind = "codex" if first.get("type") == "session_meta" else "pi"
+            break
+    if source_kind == "codex":
+        turns, stats, summary = parse_codex(source, args.mode == "strict")
+    else:
+        branch, summary = active_path(source)
+        turns, stats = parse(branch, args.mode == "strict")
     if not turns and not summary:
         fail(f"no importable turns in {source}")
     selected = turns[-min(max(args.turns, 1), 400) :]
 
     header = [
-        f"Imported from pi session: {source}",
+        f"Imported from {source_kind} session: {source}",
         f"Import mode: {args.mode}",
         f"Imported turns: {len(selected)} (total parsed: {len(turns)})",
         f"Observed tool activity in source: {stats['toolCall']} toolCall, {stats['toolResult']} toolResult",
     ]
     if summary:
-        header += ["", "Summary of the earlier conversation (pi compaction):", summary]
+        header += ["", f"Summary of the earlier conversation ({source_kind} compaction):", summary]
     header += ["", "Continue from this context and ask clarifying questions only if needed."]
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     selected.insert(0, {"role": "user", "text": "\n".join(header), "timestamp": now, "model": None})
