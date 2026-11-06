@@ -272,5 +272,6 @@
   "editorMode": "normal",
   "preferredNotifChannel": "notifications_disabled",
   "remoteControlAtStartup": false,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "crossSessionInbound": "refuse"
 }
