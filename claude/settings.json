@@ -53,7 +53,7 @@
       "Bash(xargs:*)",
       "Update(*)",
       "Update(*:*)",
-      "Write(*)"
+      "Write"
     ],
     "defaultMode": "bypassPermissions"
   },
