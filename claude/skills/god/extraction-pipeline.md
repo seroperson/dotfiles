@@ -7,8 +7,21 @@ as an absolute path in every message.
 
 ## Running it
 
+- Every extractor agent (the `re-<slug>` worker, the tooling worker, any helper) starts in
+  `~/hunt-re`: `herd spawn <name> --profile <p> --cwd ~/hunt-re`, never `--worktree`.
+  The owner, 2026-11-05: "Edit the extractor agents - they always must start in hunt-re
+  directory". When a game's work must live in a worktree, create it with
+  `git -C ~/hunt-re worktree add .claude/worktrees/<name> -b <name>`; the session still
+  starts in `~/hunt-re`, and the brief gives the worktree's absolute path as the place for
+  every write, script run and git command (`git -C <worktree>`), never the main checkout
+- Every extractor brief carries a "hunt-re toolkit" section (the owner, 2026-11-06: "ensure
+  it uses all the hunt-re toolkit during his research"): read `~/hunt-re/CLAUDE.md` in
+  full; RTS from `rts_briefing` and `rts_search`/`rts_radar` through logging to an honest
+  `rts_end_session`; the push loop and `verify-direction` before DONE; Ghidra over the
+  `ghidra-mcp` server; the `.venv` toolchain and `APPROVED.md`; `TECHNIQUES.md` and
+  `re-book/` before a new method. The report names its RTS session and logged ids
 - One worker per game, `re-<slug>`, profile from `herd routing` (the reverse-engineering
-  row), a tab with `--cwd ~/hunt-re`, `--allow-commit` (hunt-re is pre-authorized). The
+  row), a tab in `~/hunt-re` as above, `--allow-commit` (hunt-re is pre-authorized). The
   same worker carries the game through stages 1, 4 and 8
 - hunt-re is one shared checkout and herd allows one writer per tree: the second and
   later concurrent `re-<slug>` sends take `--force`, and their briefs say to commit

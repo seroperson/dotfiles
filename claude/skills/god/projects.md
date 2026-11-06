@@ -72,6 +72,11 @@ CLAUDE.md / AGENTS.md / README first, then offer the user a card for this file.
 
 ## hunt-re
 - **Path:** `~/hunt-re` - no remote, default branch `main`, no worktree convention
+- **Workers start in `~/hunt-re`, always:** `herd spawn <name> --profile <p> --cwd ~/hunt-re`, never
+  `--worktree`, so the repo's CLAUDE.md, `.mcp.json` (Ghidra, RTS), hooks and settings load from the
+  real checkout. A task the owner wants in a worktree gets one from
+  `git -C ~/hunt-re worktree add .claude/worktrees/<name> -b <name>`; the brief names its absolute path
+  for every write, script run and git command (`git -C <worktree>`), never the main checkout
 - **What:** multi-game reverse-engineering workspace, one dir per target (`hunt/`, `helldivers2/`,
   `darktide/`, `deep-rock-galactic/`, `drg-rogue-core/`, `arc-riders/`, `killing-floor-3/`,
   `mistfall-hunter/`, `space-marine2/`), each with `REPORT.md` / `LEARNING_BOOK.md`. Feeds showdown's Hunt
