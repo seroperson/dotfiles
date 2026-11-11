@@ -302,8 +302,7 @@ in
     source = fileReference ./pi/extensions;
     recursive = true;
   };
-  # glm-5.3-flash is live on z.ai but not yet in pi's bundled catalog; this it
-  # into the built-in zai provider, which keeps its baseUrl and auth
+  # an override: a same-id models entry replaces the bundled glm-5.3-flash and drops its effort map
   home.file.".pi/agent/models.json" = {
     source = fileReference ./pi/models.json;
   };

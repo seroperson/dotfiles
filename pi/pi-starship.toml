@@ -1,5 +1,12 @@
 # Pi-native adaptation of Starship's Catppuccin Powerline preset.
-format = "[](red)$brand$model[](bg:peach fg:red)$directory(${git_worktree})[](fg:peach bg:green)$thinking[](fg:green bg:sapphire)$context$extension_status"
+format = """
+[](red)$brand$model\
+[](bg:peach fg:red)$directory(${git_worktree})\
+[](fg:peach bg:green)$thinking\
+[](fg:green bg:sapphire)$context$extension_status\
+([](fg:prev_bg bg:lavender)[ ${extension_status.zai-usage:5h} ](fg:crust bg:lavender bold))\
+([](fg:prev_bg bg:mauve)[ ${extension_status.zai-usage:wk} ](fg:crust bg:mauve bold))\
+[](fg:prev_bg)"""
 palette = "catppuccin_mocha"
 
 [brand]
@@ -39,21 +46,18 @@ style = "fg:crust bg:green bold"
 format = "[ $symbol $percentage ](fg:crust bg:sapphire bold)"
 symbol = "󰍛"
 
-# plan quota, published by pi/extensions/zai-usage.ts. An empty icon keeps the
-# default 🔌 out; the text itself paints both quota columns (5h lavender, week
-# mauve) and the footer's end cap with raw SGR codes (pi statuses are plain
-# strings and one style covers every status), so there is no padding here and
-# the root format above carries no cap of its own
 [extension_status]
 format = "[$statuses]($style)"
 style = "fg:crust bg:sapphire bold"
-# single space, not the default bullet: the session name from
-# extensions/session-name.ts has to flow into zai-usage's first arrow
 separator = " "
 
 [extension_status.icons]
-zai-usage = ""
+"zai-usage:*" = ""
 session = ""
+
+[extension_status.styles]
+"zai-usage:5h" = "fg:crust bg:lavender bold"
+"zai-usage:wk" = "fg:crust bg:mauve bold"
 
 [[context.display]]
 threshold = 0

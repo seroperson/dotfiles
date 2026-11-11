@@ -23,7 +23,10 @@ for patch_file in "$patches"/*.patch; do
   name="$(basename "$patch_file")"
   pkg="${name%%--*}"
   case "$pkg" in
-  @*) pkg="${pkg/--//}" ;;
+  @*)
+    package="${name#*--}"
+    pkg="$pkg/${package%%--*}"
+    ;;
   esac
   dir="$root/$pkg"
   if [ ! -d "$dir" ]; then

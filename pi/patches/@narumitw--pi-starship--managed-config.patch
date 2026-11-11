@@ -1,0 +1,136 @@
+pi-starship 0.67.1: read Home Manager configuration symlinks
+
+Resolve the target only for loading; preserve the original settings path and
+strict snapshot checks so interactive writes cannot replace managed symlinks
+Read-only reload resolves the current target before every concurrency check
+
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -7,6 +7,7 @@
+   mkdirSync,
+   openSync,
+   readFileSync,
++  realpathSync,
+   renameSync,
+   rmSync,
+   type Stats,
+@@ -126,7 +127,7 @@
+   let snapshot: ConfigDocumentSnapshot;
+   try {
+     const rawBytes = readFileSync(settingsPath);
+-    snapshot = readConfigDocumentSnapshot(settingsPath);
++    snapshot = readConfigDocumentSnapshot(realpathSync(settingsPath));
+     if (!snapshot.rawBytes?.equals(rawBytes)) throw new Error("Settings changed while being read; retry the operation");
+     rawDocument = rawBytes.toString("utf8");
+   } catch (error) {
+--- a/dist/chunks/chunk-VK26JO5L.ts
++++ b/dist/chunks/chunk-VK26JO5L.ts
+@@ -25,6 +25,7 @@
+   mkdirSync,
+   openSync,
+   readFileSync,
++  realpathSync,
+   renameSync,
+   rmSync,
+   writeFileSync
+@@ -2120,7 +2121,7 @@
+   let snapshot;
+   try {
+     const rawBytes = readFileSync(settingsPath);
+-    snapshot = readConfigDocumentSnapshot(settingsPath);
++    snapshot = readConfigDocumentSnapshot(realpathSync(settingsPath));
+     if (!snapshot.rawBytes?.equals(rawBytes)) throw new Error("Settings changed while being read; retry the operation");
+     rawDocument = rawBytes.toString("utf8");
+   } catch (error) {
+--- a/src/command-configuration.ts
++++ b/src/command-configuration.ts
+@@ -1,3 +1,4 @@
+ import { type ExtensionCommandContext, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
++import { existsSync, realpathSync } from "node:fs";
+ import { sanitizeTerminalText } from "@narumitw/pi-tui-kit/terminal-text";
+ import { type PreviewMenuResult, showPreviewActionMenu } from "./command-preview.js";
+@@ -115,6 +116,10 @@
+   };
+ }
+
++function configReadPath(settingsPath: string): string {
++  return existsSync(settingsPath) ? realpathSync(settingsPath) : settingsPath;
++}
++
+ export async function reloadConfiguration(
+   ctx: ExtensionCommandContext,
+   options: ConfigurationCommandOptions,
+@@ -126,7 +131,7 @@
+   const candidate = readReloadCandidate(options);
+   let disk: ConfigDocumentSnapshot;
+   try {
+-    disk = readConfigDocumentSnapshot(options.settingsPath);
++    disk = readConfigDocumentSnapshot(configReadPath(options.settingsPath));
+   } catch (error) {
+     ctx.ui.notify(`Footer reload was blocked: ${safeError(error)}`, "error");
+     return "stay";
+@@ -175,7 +180,7 @@
+         !sameLoadedDocument(previous, options.getLoaded())
+       )
+         return false;
+-      assertConfigDocumentUnchanged(options.settingsPath, disk);
++      assertConfigDocumentUnchanged(configReadPath(options.settingsPath), disk);
+       const fresh = readReloadCandidate(options);
+       if (!fresh.ok) throw new Error(fresh.error);
+       if (!sameLoadedDocument(candidate.loaded, fresh.loaded)) {
+@@ -188,7 +193,7 @@
+       if (previousBytes !== undefined) {
+         recoveryPath = (options.archive ?? archiveConfigDocument)(options.settingsPath, previousBytes).path;
+       }
+-      assertConfigDocumentUnchanged(options.settingsPath, disk);
++      assertConfigDocumentUnchanged(configReadPath(options.settingsPath), disk);
+       if (!isCurrentOwner(owner) || activeRevisionChanged(options, revision)) return false;
+       try {
+         options.apply(fresh.loaded, ctx);
+--- a/dist/chunks/chunk-WZ2FWJHK.ts
++++ b/dist/chunks/chunk-WZ2FWJHK.ts
+@@ -12,6 +12,7 @@
+ import {
+   closeSync,
+   constants,
++  existsSync,
+   fstatSync,
+   fsyncSync,
+   lstatSync,
+@@ -2107,6 +2108,9 @@
+     hint: "back"
+   };
+ }
++function configReadPath(settingsPath) {
++  return existsSync(settingsPath) ? realpathSync(settingsPath) : settingsPath;
++}
+ async function reloadConfiguration(ctx, options, owner) {
+   if (!isCurrentOwner(owner)) return "stay";
+   const previous = options.getLoaded();
+@@ -2114,7 +2118,7 @@
+   const candidate = readReloadCandidate(options);
+   let disk;
+   try {
+-    disk = readConfigDocumentSnapshot(options.settingsPath);
++    disk = readConfigDocumentSnapshot(configReadPath(options.settingsPath));
+   } catch (error) {
+     ctx.ui.notify(`Footer reload was blocked: ${safeError(error)}`, "error");
+     return "stay";
+@@ -2154,7 +2158,7 @@
+       if (!isCurrentOwner(owner) || activeRevisionChanged(options, revision) || !sameLoadedDocument(previous, options.getLoaded()))
+         return false;
+-      assertConfigDocumentUnchanged(options.settingsPath, disk);
++      assertConfigDocumentUnchanged(configReadPath(options.settingsPath), disk);
+       const fresh = readReloadCandidate(options);
+       if (!fresh.ok) throw new Error(fresh.error);
+       if (!sameLoadedDocument(candidate.loaded, fresh.loaded)) {
+         throw new Error(
+@@ -2167,7 +2171,7 @@
+       if (previousBytes !== void 0) {
+         recoveryPath = (options.archive ?? archiveConfigDocument)(options.settingsPath, previousBytes).path;
+       }
+-      assertConfigDocumentUnchanged(options.settingsPath, disk);
++      assertConfigDocumentUnchanged(configReadPath(options.settingsPath), disk);
+       if (!isCurrentOwner(owner) || activeRevisionChanged(options, revision)) return false;
+       try {
+         options.apply(fresh.loaded, ctx);
