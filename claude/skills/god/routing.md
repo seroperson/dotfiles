@@ -15,10 +15,10 @@ and codex profiles must pin `--model`), `Max` caps live workers of that profile 
 |---|---|---|---|---|
 | opus | claude | `--model opus` | 2 | the hardest work, the one that needs real thinking: design, ambiguous bugs, hard or cross-cutting changes, infra (plan window, expensive) |
 | sonnet | claude | `--model sonnet` | | review of every diff and report, and UI work (plan window) |
-| omp | omp | `--model zai/glm-5.3-flash:high` | | a step more responsible than pi: reverse engineering, features and fixes with a clear spec, dotfiles, scripted procedures (per token, cheap) |
-| pi | pi | `--model zai/glm-5.3-flash` | | the least responsible work: scouting, summarizing, quick checks, tiny or bulk mechanical edits such as renames and i18n sweeps (per token, cheapest) |
+| pi | pi | `--model zai/glm-5.3-flash` | | reverse engineering, features and fixes with a clear spec, dotfiles, scripted procedures, scouting, summarizing, quick checks, bulk mechanical edits such as renames and i18n sweeps (per token, cheapest) |
 | sol | codex | `--model gpt-6.1-sol` | | the codex god's and codex's own default: near-Astra at a fifth of the price, long-running implementation where an OpenAI take is wanted |
 | luna | codex | `--model gpt-6-luna` | | codex's cheapest: summarizing, extraction, focused mechanical coding in volume |
+| sol-re | codex | `--model gpt-6.1-sol -c 'mcp_servers.re-tracking.command="node"' -c 'mcp_servers.re-tracking.args=["/home/seroperson/hunt-re/re-tracking-system/mcp.js"]' -c 'mcp_servers.ghidra-mcp.command="/home/seroperson/hunt-re/.venv/bin/python"' -c 'mcp_servers.ghidra-mcp.args=["/home/seroperson/hunt-re/tools/ghidra-mcp-stdio"]' -c 'projects."/home/seroperson/hunt-re".trust_level="trusted"'` | | sol for hunt-re research: adds the RTS and Ghidra MCP servers hunt-re's `.mcp.json` gives the other agents (codex reads neither `.mcp.json` nor CLAUDE.md, so the brief names `~/hunt-re/CLAUDE.md` and the skill files) |
 
 ## Rules
 
@@ -29,16 +29,16 @@ and codex profiles must pin `--model`), `Max` caps live workers of that profile 
 |---|---|---|---|
 | a lookup or question answerable within one turn | - | inline: god or its Agent tool | - |
 | pekingese-cluster change (claude only: infra stays off third-party providers) | opus | worktree named after the showdown one (cluster card), `--env KUBECONFIG=/dev/null` | user |
-| reverse engineering, e.g. hunt-re static RE on one target dir | omp | tab in `~/hunt-re`, writes; a second writer on another target needs `herd send --force` | - |
+| reverse engineering, e.g. hunt-re static RE on one target dir (owner, 2026-11-09: "Now use PI for RE tasks") | pi | tab in `~/hunt-re`, writes; a second writer on another target needs `herd send --force` | - |
 | architecture or design decision, ambiguous bug, perf investigation | opus | tab, read-only | - |
 | hard or cross-cutting change that needs design thinking | opus | worktree | sonnet |
 | UI work in pekingese-showdown (brief names the `ui-design` skill) | sonnet | worktree | sonnet |
 | review of a diff, or a worker's report checked against its evidence | sonnet | tab, read-only | - |
 | exploration, "where / how is X", summarizing docs or logs | pi | tab, read-only | - |
 | large mechanical change across many files (rename, i18n) | pi | worktree | sonnet |
-| routine low-priority work that follows a written procedure (a project skill or checklist: close, ship, gates, audit, cleanup) | omp | where the procedure runs: its worktree, or a tab | - |
-| dotfiles change | omp | worktree (main checkout edits go live) | sonnet |
-| feature or fix with a clear spec | omp | worktree | sonnet |
+| routine low-priority work that follows a written procedure (a project skill or checklist: close, ship, gates, audit, cleanup) | pi | where the procedure runs: its worktree, or a tab | - |
+| dotfiles change | pi | worktree (main checkout edits go live) | sonnet |
+| feature or fix with a clear spec | pi | worktree | sonnet |
 
 ## Limits
 

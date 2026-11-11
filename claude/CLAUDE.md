@@ -102,8 +102,10 @@ a smaller function.
 
 # Agent limits and reuse
 
-- Use at most 5 agent sessions per logical project, counting coordinators and
-  workers across tools, panes and worktrees, including idle sessions kept for reuse
+- These limits bind only a god orchestrator session (`claude/skills/god`); any
+  other session spawns its own subagents without counting them
+- A god uses at most 5 agent sessions per logical project, counting itself and
+  its workers across tools, panes and worktrees, including idle sessions kept for reuse
 - Hull Rupture is one project; the loothole root is another project
   Categories, subtasks, branches and worktrees do not create separate allowances
 - Before delegating, inspect existing live and resumable sessions, their recent
