@@ -270,6 +270,35 @@ ompz() {
     omp --model zai/glm-5.3-flash:high "$@"
 }
 
+# OpenCode Go re-serves glm and deepseek ids, so the provider is always pinned
+_opencode_go_pick() {
+    fzf --header-lines=1 --with-nth=2.. --prompt='opencode-go> ' | awk '{print $2}'
+}
+
+pigo() {
+    local model=$1
+    if [[ -z $model || $model == -* ]]; then
+        model=$(pi --no-extensions --list-models opencode-go | _opencode_go_pick)
+        [[ -n $model ]] || return 1
+    else
+        shift
+    fi
+    pi --model "opencode-go/$model" "$@"
+}
+
+ompgo() {
+    local model=$1
+    if [[ -z $model || $model == -* ]]; then
+        model=$(omp models opencode-go --json --no-extensions |
+            jq -r '["provider", "model", "context"], (.models[] | [.provider, .id, "\(.contextWindow / 1000 | floor)k"]) | @tsv' |
+            column -t -s $'\t' | _opencode_go_pick)
+        [[ -n $model ]] || return 1
+    else
+        shift
+    fi
+    omp --model "opencode-go/$model" "$@"
+}
+
 # Codex lookup is opt-in because picr and ompcr do not import Codex rollouts
 _session_resolve() {
 	emulate -L zsh

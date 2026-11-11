@@ -35,6 +35,7 @@
       disabledProviders = [
         "amazon-bedrock"
         "bedrock-mantle"
+        "opencode-zen" # OPENCODE_API_KEY unlocks Zen's pay-per-use catalog too, only Go is subscribed
       ];
 
       # pi ran glm-5.3-flash at high thinking; the selector suffix pins the
