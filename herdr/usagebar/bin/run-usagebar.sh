@@ -5,6 +5,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# the herdr server keeps the env it started with, so a key added later is read from the machine file
+machine_env="${ZDOTDIR:-$HOME/.config/zsh}/machine-based.zshenv"
+if [[ -z "${OPENCODE_API_KEY:-}" && -r "$machine_env" ]] && command -v zsh >/dev/null 2>&1; then
+  OPENCODE_API_KEY="$(zsh -fc 'source "$1" >/dev/null 2>&1; print -rn -- "${OPENCODE_API_KEY:-}"' zsh "$machine_env" 2>/dev/null || true)"
+  if [[ -n "$OPENCODE_API_KEY" ]]; then
+    export OPENCODE_API_KEY
+  fi
+fi
+
 if [[ -n "${USAGEBAR_BIN:-}" && -x "$USAGEBAR_BIN" ]]; then
   exec "$USAGEBAR_BIN" "$@"
 fi
