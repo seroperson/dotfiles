@@ -9,6 +9,13 @@
     },
     "opencode": {
       "apiKey": "$OPENCODE_ZEN_API_KEY"
+    },
+    "opencode-go": {
+      "modelOverrides": {
+        "beam-free": {
+          "compat": { "supportsStrictMode": false }
+        }
+      }
     }
   }
 }

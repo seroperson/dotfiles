@@ -40,6 +40,10 @@ update | install | uninstall | remove)
     *) args+=("$arg") ;;
     esac
   done
+  # settings.json keeps pi-browser-use installed but unloaded, BROWSER_MCP=1 (pi-browser) opts in
+  if [ "${BROWSER_MCP:-}" = 1 ]; then
+    args+=(-e "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/npm/node_modules/pi-browser-use")
+  fi
   exec "$pi" "${args[@]}"
   ;;
 esac

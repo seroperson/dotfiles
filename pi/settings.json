@@ -55,7 +55,11 @@
     "npm:pi-subagents",
     "npm:speak-like-you-eat",
     "git:github.com/fitchmultz/pi-change-working-dir@v0.6.0",
-    "npm:pi-browser-use",
+    {
+      "source": "npm:pi-browser-use",
+      "extensions": [],
+      "skills": []
+    },
     "npm:typebox",
     "npm:pi-anti-repeat"
   ],
