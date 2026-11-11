@@ -29,15 +29,103 @@ diff --git a/internal/limits/zailimits.go b/internal/limits/zailimits.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/limits/zailimits.go
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,110 @@
 +package limits
 +
 +import (
++	"encoding/json"
++	"io"
++	"math"
++	"net/http"
++	"os"
++	"strings"
++	"time"
++
 +	"github.com/senna-lang/herdr-agent-usage/internal/limitscore"
 +	"github.com/senna-lang/herdr-agent-usage/internal/providers/omp"
 +)
 +
++// the coding-plan quota endpoint pi's zai-usage extension polls; a var so tests can point it at a stub
++var zaiQuotaURL = "https://api.z.ai/api/monitor/usage/quota/limit"
++
++type zaiQuotaLimit struct {
++	Unit          int      `json:"unit"`
++	Percentage    *float64 `json:"percentage"`
++	Usage         float64  `json:"usage"`
++	Remaining     float64  `json:"remaining"`
++	NextResetTime int64    `json:"nextResetTime"`
++}
++
++// ParseZaiQuota maps unit 3 (the 5h window) and unit 6 (the week) like pi's zai-usage extension
++func ParseZaiQuota(body []byte, nowMs int64) *ProviderLimits {
++	var parsed struct {
++		Data *struct {
++			Limits []zaiQuotaLimit `json:"limits"`
++		} `json:"data"`
++	}
++	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Data == nil {
++		return nil
++	}
++	pl := ProviderLimits{ProviderID: "zai", Label: "z.ai", Source: "z.ai quota API", FetchedAtMs: nowMs}
++	for _, l := range parsed.Data.Limits {
++		switch l.Unit {
++		case 3:
++			pl.Primary = zaiWindow(l, 300)
++		case 6:
++			pl.Secondary = zaiWindow(l, 10080)
++		}
++	}
++	if pl.Primary == nil && pl.Secondary == nil {
++		return nil
++	}
++	return &pl
++}
++
++func zaiWindow(l zaiQuotaLimit, minutes int) *LimitWindow {
++	used := 0.0
++	if l.Percentage != nil && isFiniteF(*l.Percentage) {
++		used = *l.Percentage
++	} else if l.Usage > 0 {
++		used = 100 * (l.Usage - l.Remaining) / l.Usage
++	}
++	var resetsAt *int64
++	if l.NextResetTime > 0 {
++		at := l.NextResetTime / 1000
++		resetsAt = &at
++	}
++	return windowFromUsed(math.Min(math.Max(used, 0), 100), minutes, resetsAt)
++}
++
++// FetchZaiQuota returns nil on any failure, like the OpenCode Go key fetch
++func FetchZaiQuota(apiKey string, nowMs int64) *ProviderLimits {
++	req, err := http.NewRequest(http.MethodGet, zaiQuotaURL, nil)
++	if err != nil {
++		return nil
++	}
++	req.Header.Set("Accept", "application/json")
++	req.Header.Set("Authorization", "Bearer "+apiKey)
++	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
++	if err != nil {
++		return nil
++	}
++	defer resp.Body.Close()
++	if resp.StatusCode != http.StatusOK {
++		return nil
++	}
++	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
++	if err != nil {
++		return nil
++	}
++	return ParseZaiQuota(body, nowMs)
++}
++
 +func CollectZaiLimits(_ *string, nowMs int64) ProviderLimits {
++	if key := strings.TrimSpace(os.Getenv("ZAI_API_KEY")); key != "" {
++		if live := FetchZaiQuota(key, nowMs); live != nil {
++			return *live
++		}
++	}
++	// OMP's usage_history moves only while omp itself runs on z.ai, so it is just the keyless fallback
 +	rows := omp.LatestUsageWindows(omp.ResolveAgentDBPath())
 +	accounts := limitscore.AccountWindowsFromOMP(rows)
 +	obs := limitscore.SelectAccountWindows(accounts, "zai", "")
@@ -47,10 +135,81 @@ new file mode 100644
 +			Label:       "z.ai",
 +			Source:      "none",
 +			FetchedAtMs: nowMs,
-+			Note:        strPtr("no z.ai windows in OMP usage_history"),
++			Note:        strPtr("no ZAI_API_KEY and no z.ai windows in OMP usage_history"),
 +		}
 +	}
 +	return limitscore.BorrowedProviderLimits(*obs, "zai", "z.ai", nowMs)
++}
+diff --git a/internal/limits/zailimits_test.go b/internal/limits/zailimits_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/limits/zailimits_test.go
+@@ -0,0 +1,66 @@
++package limits
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"testing"
++)
++
++const zaiNowMs = int64(1_794_377_000_000)
++
++const zaiQuotaBody = `{"data":{"limits":[` +
++	`{"type":"CREDIT_LIMIT","unit":3,"number":5,"percentage":45,"usage":12000,"remaining":6592,"nextResetTime":1794385192205},` +
++	`{"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":60000,"remaining":31800,"nextResetTime":1794935793999},` +
++	`{"type":"TIME_LIMIT","unit":5,"number":1,"percentage":3}]}}`
++
++func TestParseZaiQuota(t *testing.T) {
++	pl := ParseZaiQuota([]byte(zaiQuotaBody), zaiNowMs)
++	if pl == nil {
++		t.Fatal("expected limits")
++	}
++	if pl.Source != "z.ai quota API" || pl.Tertiary != nil {
++		t.Fatalf("got %+v", pl)
++	}
++	checkOpenCodeWindow(t, "Primary", pl.Primary, 45, 300, 1794385192205)
++	// no percentage on the week, so it falls back to usage and remaining like pi
++	checkOpenCodeWindow(t, "Secondary", pl.Secondary, 47, 10080, 1794935793999)
++
++	for name, body := range map[string]string{
++		"no data":       `{"code":401}`,
++		"other windows": `{"data":{"limits":[{"unit":5,"percentage":3}]}}`,
++		"not json":      `<html>`,
++	} {
++		if got := ParseZaiQuota([]byte(body), zaiNowMs); got != nil {
++			t.Fatalf("%s: expected nil, got %+v", name, got)
++		}
++	}
++}
++
++func TestCollectZaiLimitsPrefersTheLiveQuotaOverOMPHistory(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("Authorization") != "Bearer test-key" {
++			w.WriteHeader(http.StatusUnauthorized)
++			return
++		}
++		_, _ = w.Write([]byte(zaiQuotaBody))
++	}))
++	t.Cleanup(srv.Close)
++	prev := zaiQuotaURL
++	zaiQuotaURL = srv.URL
++	t.Cleanup(func() { zaiQuotaURL = prev })
++	t.Setenv("USAGEBAR_OMP_AGENT_DB", filepath.Join(t.TempDir(), "missing.db"))
++
++	t.Setenv("ZAI_API_KEY", "test-key")
++	if got := CollectZaiLimits(nil, zaiNowMs); got.Source != "z.ai quota API" {
++		t.Fatalf("with key: got source %q", got.Source)
++	}
++	t.Setenv("ZAI_API_KEY", "wrong-key")
++	if got := CollectZaiLimits(nil, zaiNowMs); got.Source != "none" {
++		t.Fatalf("rejected key: got source %q", got.Source)
++	}
++	t.Setenv("ZAI_API_KEY", "")
++	if got := CollectZaiLimits(nil, zaiNowMs); got.Source != "none" {
++		t.Fatalf("no key: got source %q", got.Source)
++	}
 +}
 diff --git a/internal/limitscore/route.go b/internal/limitscore/route.go
 --- a/internal/limitscore/route.go
@@ -60,7 +219,7 @@ diff --git a/internal/limitscore/route.go b/internal/limitscore/route.go
  	case "opencode-go":
  		return SubscriptionRoute{CollectorProviderID: "opencode", DisplayProviderID: "opencode-go"}, true
 +	case "zai":
-+		// Coding plans use API keys, but OMP records their server-reported quota windows
++		// Coding plans use API keys, and the collector reads their quota endpoint with ZAI_API_KEY
 +		return SubscriptionRoute{CollectorProviderID: "zai", DisplayProviderID: "z.ai"}, true
  	case "xai-oauth":
  		return SubscriptionRoute{CollectorProviderID: "grok", DisplayProviderID: "grok"}, true

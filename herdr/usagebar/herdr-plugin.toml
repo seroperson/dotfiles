@@ -1,9 +1,9 @@
 id = "usagebar"
 name = "Agent Usage"
-version = "0.5.24+zai.1.codex.1.go.1"
+version = "0.5.24+zai.2.codex.1.go.1"
 # Configurable sidebar rows and metadata tokens landed in Herdr 0.7.4
 min_herdr_version = "0.7.4"
-description = "Sidebar context meters, provider limit windows, and rate-limit toasts for Claude, Codex, OpenCode Go, OMP, Pi coding agent, Grok, Kilo Code, Devin, and Hermes Agent, plus context meters for Cursor - includes a z.ai coding-plan block rendered from OMP's usage_history and OpenCode Go windows fetched with OPENCODE_API_KEY"
+description = "Sidebar context meters, provider limit windows, and rate-limit toasts for Claude, Codex, OpenCode Go, OMP, Pi coding agent, Grok, Kilo Code, Devin, and Hermes Agent, plus context meters for Cursor - includes z.ai coding-plan windows fetched with ZAI_API_KEY and OpenCode Go windows fetched with OPENCODE_API_KEY"
 platforms = ["macos", "linux"]
 
 # Local fork of github:senna-lang/herdr-agent-usage pinned at v0.5.24: the

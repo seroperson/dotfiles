@@ -72,7 +72,7 @@ rows = [
   # $zcode_limit is the z.ai spend ("5h: N% · 7d: N%") published by
   # zcode/hooks/herdr.sh, $zai_limit the same windows for omp, pi and opencode panes,
   # rendered like omp's own footer ("5h 14% (59m) · 7d 37% (5d 19h)") by
-  # herdr/zai-quota.sh from omp's agent.db. Deliberately not
+  # herdr/zai-quota.sh from z.ai's quota API. Deliberately not
   # usagebar's $limit - it has no zai subscription route, so on these rows it
   # carries pay-as-you-go session spend instead of plan quota, and on claude's
   # rows it would open the column everywhere

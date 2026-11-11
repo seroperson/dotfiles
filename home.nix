@@ -18,12 +18,12 @@ let
 
   # usagebar fork: upstream herdr-agent-usage plus a z.ai coding-plan
   # collector (herdr/patches/usagebar--zai-coding-plan.patch), so the Agent
-  # Usage panel renders the credit-quota windows OMP records for z.ai plans
+  # Usage panel renders the credit-quota windows of z.ai plans (fetched with ZAI_API_KEY)
   # instead of a pay-as-you-go block. Pinned to the rev the installed plugin
   # tracks; bump rev + patch together when upstream moves
   usagebarFork = pkgs.buildGoModule {
     pname = "usagebar";
-    version = "0.5.24+zai.1.codex.1.go.1";
+    version = "0.5.24+zai.2.codex.1.go.1";
     src = pkgs.fetchFromGitHub {
       owner = "senna-lang";
       repo = "herdr-agent-usage";

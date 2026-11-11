@@ -2,23 +2,51 @@
 # Publish the z.ai coding-plan windows to omp, pi and opencode panes as the sidebar's
 # $zai_limit token, the way zcode/hooks/herdr.sh fills $zcode_limit
 #
-# usagebar has no zai subscription route (its internal/limitscore/route.go
-# only knows opencode-go, xai-oauth and oauth-gated anthropic/openai), so omp
-# and pi panes on a z.ai backend fall through to its pay-as-you-go display -
-# session spend instead of plan quota. OMP already records the server-reported
-# windows in ~/.omp/agent/agent.db usage_history, so this reads those instead
-# of asking the API again, rendering them the way omp's own footer does:
-# "5h 14% (59m) · 7d 37% (5d 19h)". Wired into the sysstats tick
+# The windows come from the coding-plan quota endpoint pi's zai-usage extension
+# polls, rendered the way omp's own footer does: "5h 14% (59m) · 7d 37% (5d 19h)".
+# OMP's ~/.omp/agent/agent.db usage_history is only the keyless fallback, since
+# it moves just while omp itself runs on z.ai. Wired into the sysstats tick
 # (herdr/sysstats.sh)
 #
 # Self-check: sh zai-quota.sh --test
 set -u
 
 read_windows() {
-	python3 - <<'PY'
+	# the herdr server keeps the env it started with, so a key added later is read from the machine file
+	machine_env="${ZDOTDIR:-$HOME/.config/zsh}/machine-based.zshenv"
+	if [ -z "${ZAI_API_KEY:-}" ] && [ -r "$machine_env" ] && command -v zsh >/dev/null 2>&1; then
+		ZAI_API_KEY=$(zsh -fc 'source "$1" >/dev/null 2>&1; print -rn -- "${ZAI_API_KEY:-}"' zsh "$machine_env" 2>/dev/null || true)
+	fi
+	ZAI_API_KEY="${ZAI_API_KEY:-}" python3 - <<'PY'
 import json
 import os
 import sqlite3
+import urllib.request
+
+key = os.environ.get("ZAI_API_KEY")
+if key:
+    url = os.environ.get("ZAI_QUOTA_URL", "https://api.z.ai/api/monitor/usage/quota/limit")
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            limits = json.load(response)["data"]["limits"]
+        windows = []
+        for limit in limits:
+            limit_id = {3: "zai:credits:5h", 6: "zai:credits:1w"}.get(limit.get("unit"))
+            if limit_id is None:
+                continue
+            if isinstance(limit.get("percentage"), (int, float)):
+                fraction = limit["percentage"] / 100
+            elif limit.get("usage"):
+                fraction = (limit["usage"] - limit.get("remaining", 0)) / limit["usage"]
+            else:
+                fraction = 0
+            windows.append({"id": limit_id, "fraction": fraction, "resets_at": limit.get("nextResetTime") or 0})
+        if windows:
+            print(json.dumps(windows))
+            raise SystemExit(0)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
 
 db = os.path.join(os.path.expanduser("~"), ".omp", "agent", "agent.db")
 if not os.path.exists(db):
@@ -130,7 +158,7 @@ con.executemany(
 )
 con.commit()
 PY
-	HOME="$dir" sh "$0" --dump-windows >"$dir/windows.json" 2>/dev/null || true
+	ZAI_API_KEY= ZDOTDIR="$dir" HOME="$dir" sh "$0" --dump-windows >"$dir/windows.json" 2>/dev/null || true
 	got=$(sh "$0" --format-file "$dir/windows.json")
 	if [ "$got" = "5h 25% (0m) · 7d 100% (5d 19h)" ]; then
 		echo "  ok   newest windows, reset fallback, expired countdown, clamp, other providers"
@@ -138,8 +166,31 @@ PY
 		echo "  FAIL formatter (expected '5h 25% (0m) · 7d 100% (5d 19h)', got '$got')"
 		fail=1
 	fi
+	# the live quota wins over the stale omp rows, and a week without percentage falls back to usage
+	python3 - "$dir/quota.json" <<'PY'
+import json
+import sys
+import time
+
+now_ms = time.time() * 1000
+limits = [
+    {"type": "CREDIT_LIMIT", "unit": 3, "percentage": 45, "nextResetTime": now_ms + 59 * 60000 + 30000},
+    {"type": "CREDIT_LIMIT", "unit": 6, "usage": 60000, "remaining": 31800, "nextResetTime": now_ms + (5 * 1440 + 19 * 60) * 60000 + 1800000},
+    {"type": "TIME_LIMIT", "unit": 5, "percentage": 3},
+]
+with open(sys.argv[1], "w") as handle:
+    json.dump({"data": {"limits": limits}}, handle)
+PY
+	ZAI_API_KEY=test ZAI_QUOTA_URL="file://$dir/quota.json" HOME="$dir" sh "$0" --dump-windows >"$dir/live.json" 2>/dev/null || true
+	got=$(sh "$0" --format-file "$dir/live.json")
+	if [ "$got" = "5h 45% (59m) · 7d 47% (5d 19h)" ]; then
+		echo "  ok   live quota over omp history"
+	else
+		echo "  FAIL live quota (expected '5h 45% (59m) · 7d 47% (5d 19h)', got '$got')"
+		fail=1
+	fi
 	# no agent.db at all must stay quiet and empty
-	HOME="$dir/nohome" sh "$0" --dump-windows >"$dir/empty.json" 2>/dev/null || true
+	ZAI_API_KEY= ZDOTDIR="$dir" HOME="$dir/nohome" sh "$0" --dump-windows >"$dir/empty.json" 2>/dev/null || true
 	got=$(sh "$0" --format-file "$dir/empty.json")
 	if [ -z "$got" ]; then
 		echo "  ok   missing db stays quiet"

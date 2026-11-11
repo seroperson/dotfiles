@@ -7,12 +7,14 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # the herdr server keeps the env it started with, so a key added later is read from the machine file
 machine_env="${ZDOTDIR:-$HOME/.config/zsh}/machine-based.zshenv"
-if [[ -z "${OPENCODE_API_KEY:-}" && -r "$machine_env" ]] && command -v zsh >/dev/null 2>&1; then
-  OPENCODE_API_KEY="$(zsh -fc 'source "$1" >/dev/null 2>&1; print -rn -- "${OPENCODE_API_KEY:-}"' zsh "$machine_env" 2>/dev/null || true)"
-  if [[ -n "$OPENCODE_API_KEY" ]]; then
-    export OPENCODE_API_KEY
+for key in OPENCODE_API_KEY ZAI_API_KEY; do
+  if [[ -z "${!key:-}" && -r "$machine_env" ]] && command -v zsh >/dev/null 2>&1; then
+    value="$(zsh -fc 'source "$1" >/dev/null 2>&1; print -rn -- "${(P)2:-}"' zsh "$machine_env" "$key" 2>/dev/null || true)"
+    if [[ -n "$value" ]]; then
+      export "$key=$value"
+    fi
   fi
-fi
+done
 
 if [[ -n "${USAGEBAR_BIN:-}" && -x "$USAGEBAR_BIN" ]]; then
   exec "$USAGEBAR_BIN" "$@"
