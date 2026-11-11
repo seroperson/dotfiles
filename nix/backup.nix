@@ -14,7 +14,7 @@ let
       dir=/mnt/d/wsl-backups
       work=$dir/archive-work
       pw=${home}/.config/restic/password
-      rm -rf "$work"
+      rm -rf "$work" "$dir/wsl-backup.tar.part"
       mkdir -p "$work"
       # the fresh repo gets a new id every run, so a cache for it is never reused
       restic --no-cache -r "$work/repo" init --from-repo "$dir/restic" \
@@ -22,6 +22,8 @@ let
       restic --no-cache -r "$work/repo" copy --from-repo "$dir/restic" \
         --from-password-file "$pw" --password-file "$pw" --retry-lock 1h latest
       if [ -f "$dir/wslconfig" ]; then cp "$dir/wslconfig" "$work/wslconfig"; else touch "$work/wslconfig"; fi
+      # D: cannot hold the old archive, the work copy and the new archive at once
+      rm -f "$dir/wsl-backup.tar"
       tar -cf "$dir/wsl-backup.tar.part" -C "$work" wslconfig repo
       mv -f "$dir/wsl-backup.tar.part" "$dir/wsl-backup.tar"
       rm -rf "$work"
@@ -138,6 +140,8 @@ in
         "${home}/.local/share/zim"
         "${home}/*.trace.json"
         "${home}/**/*.log"
+        "${home}/**/scratchpad/artifacts"
+        "${home}/hunt-re/**/*.pkl"
         "${home}/**/vendor/cache"
         "${home}/**/node_modules"
         "${home}/**/target"
