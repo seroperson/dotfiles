@@ -1,0 +1,24 @@
+#!/usr/bin/env zsh
+if [[ -f "$HOME/.config/zsh/proxy.zsh" ]]; then
+  source "$HOME/.config/zsh/proxy.zsh"
+  _proxy_auto_enable
+fi
+# OPENCODE_API_KEY also unlocks Zen's pay-per-use catalog, so only the Go provider gets it (opencode.jsonc)
+if [[ -n ${OPENCODE_API_KEY:-} ]]; then
+  export OPENCODE_GO_KEY=$OPENCODE_API_KEY
+  unset OPENCODE_API_KEY
+fi
+# cli.json is rewritten by temp-file rename, so it stays machine-local and these keys ride on top of it
+# ctrl+t and ctrl+p belong to herdr (herdr/config.toml), so variant cycle and the palette move under the leader
+export OPENCODE_CLI_CONFIG_CONTENT='{"theme":{"name":"catppuccin"},"keybinds":{"variant.cycle":"<leader>v","command.palette.show":"<leader>p"}}'
+# OpenCode v2 reads MCP servers only from its own config, so Claude Code's ride in on the top layer
+dir=$PWD
+[[ -d ${1:-} ]] && dir=${1:A}
+if config=$(python3 "${0:A:h}/claude-mcp.py" "$dir"); then
+  export OPENCODE_CONFIG_CONTENT=$config
+fi
+# a running background server would ignore the per-alias OPENCODE_CONFIG_CONTENT, so every TUI gets its own
+if [[ $# -eq 0 || $1 == -* || -d $1 ]] && (( ! ${argv[(I)--standalone]} && ! ${argv[(I)--server(|=*)]} )); then
+  set -- --standalone "$@"
+fi
+exec "$HOME/.nix-profile/bin/opencode2" "$@"

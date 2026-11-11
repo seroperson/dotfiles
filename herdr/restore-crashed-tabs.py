@@ -95,6 +95,8 @@ def resume_command(session):
         return f"codex resume {value}"
     if agent == "omp":
         return f"omp --resume {value}"
+    if agent == "opencode":
+        return f"opencode --session {value}"
     return None
 
 

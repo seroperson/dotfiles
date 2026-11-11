@@ -43,6 +43,8 @@ if [ "${1:-}" = "--all" ] || [ "${1:-}" = "--auto" ]; then
             pi | omp) transcript=$session ;;
             # codex records /rename in its sqlite thread store, not the rollout
             codex) transcript="" ;;
+            # OpenCode keeps sessions in sqlite too, but its terminal title carries the session name
+            opencode) transcript="" ;;
             *) transcript=""; fallback=$title; [ -n "$fallback" ] || exit 0 ;;
           esac
           jq -nc --arg cwd "$cwd" --arg transcript "$transcript" --arg sid "$session" --arg agent "$agent" \
@@ -105,6 +107,13 @@ elif [ -z "$title" ] && [ "$agent" != codex ]; then
   title=$(printf '%s' "$pane" | jq -r '(.result.pane.terminal_title_stripped // empty) | sub("^[^[:alnum:]]+"; "")')
   # Claude's title before it has named the session, which would claim the tab for good
   [ "$title" = "Claude Code" ] && title=""
+  # OpenCode titles its terminal "OC | <session title>", and plain "OpenCode" until the session has one
+  if [ "$agent" = opencode ]; then
+    case $title in
+      "OC | "*) title=${title#"OC | "} ;;
+      OpenCode) title="" ;;
+    esac
+  fi
 fi
 [ -n "$title" ] || exit 0
 

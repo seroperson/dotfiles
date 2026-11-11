@@ -105,7 +105,8 @@ in
     pkgs.claude-code
     llmAgents.pi # Model-agnostic coding agent CLI (binary: pi)
     llmAgents.codex # OpenAI coding agent CLI
-    # opencode is gone; omp rides in through programs.omp below
+    llmAgents.opencode2 # OpenCode v2 CLI (binary: opencode2, wrapped as opencode below)
+    # omp rides in through programs.omp below
     herdrUpstream
     binaryPackages.agf
     gh # GitHub client
@@ -399,6 +400,13 @@ in
     source = fileReference ./codex/codex;
   };
 
+  # herdr resumes and restarts OpenCode panes as `opencode`, while the v2
+  # package names its binary opencode2; the wrapper also pins the TUI keys
+  # and hides Zen's paid catalog
+  home.file.".local/share/bin/opencode" = {
+    source = fileReference ./opencode/opencode;
+  };
+
   home.file.".local/share/bin/proxy-connect" = pkgs.lib.mkIf proxy {
     source = fileReference ./proxy/proxy-connect;
   };
@@ -453,6 +461,22 @@ in
     };
     "atuin/config.toml" = {
       source = fileReference ./atuin/config.toml;
+    };
+    # single files, not the whole dir: OpenCode keeps cli.json and herdr's
+    # integration files beside them
+    "opencode/opencode.jsonc" = {
+      source = fileReference ./opencode/opencode.jsonc;
+    };
+    # OpenCode v2 reads AGENTS.md only; ~/.claude/skills it finds on its own
+    "opencode/AGENTS.md" = {
+      source = fileReference ./claude/CLAUDE.md;
+    };
+    # discovered plugin dirs, one link each because herdr writes into plugins/ too
+    "opencode/plugins/hooks" = {
+      source = fileReference ./opencode/plugins/hooks;
+    };
+    "opencode/plugins/zai-usage" = {
+      source = fileReference ./opencode/plugins/zai-usage;
     };
     # single file, not the whole dir: herdr keeps its socket in ~/.config/herdr
     "herdr/config.toml" = {

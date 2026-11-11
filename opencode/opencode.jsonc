@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "zai-coding-plan/glm-5.3-flash",
+  "agents": {
+    "title": { "model": "zai-coding-plan/glm-5.3-flash" }
+  },
+  "providers": {
+    // the catalog looks for ZHIPU_API_KEY, which would also list z.ai's pay-as-you-go zai provider
+    "zai-coding-plan": { "settings": { "apiKey": "{env:ZAI_API_KEY}" } },
+    // the wrapper hands the key to Go only, so the opencode provider stays signed out and lists just Zen's free models
+    "opencode-go": { "settings": { "apiKey": "{env:OPENCODE_GO_KEY}" } }
+  },
+  // nix owns the binary
+  "update": "disable"
+}

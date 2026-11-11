@@ -116,6 +116,23 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stderr), (0, ""))
                 self.assertEqual(result.stdout.splitlines(), prefix + ["resume", "session with spaces"])
 
+    def test_opencode_launcher_isolates_tui_servers_and_keeps_the_key_from_zen(self):
+        binary = self.root / ".nix-profile/bin/opencode2"
+        binary.parent.mkdir(parents=True)
+        binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nprintf "zen=%s go=%s\\n" "${OPENCODE_API_KEY:-}" "${OPENCODE_GO_KEY:-}"\n')
+        binary.chmod(0o755)
+        cases = (
+            ([], ["--standalone"]),
+            (["-s", "ses with spaces"], ["--standalone", "-s", "ses with spaces"]),
+            (["session", "list"], ["session", "list"]),
+            (["--server=http://x"], ["--server=http://x"]),
+        )
+        for args, expected in cases:
+            with self.subTest(args=args):
+                result = subprocess.run(["zsh", str(HOOKS.parents[1] / "opencode/opencode"), *args], capture_output=True, text=True, env={**os.environ, "HOME": str(self.root), "ZDOTDIR": str(self.root), "OPENCODE_API_KEY": "k"}, timeout=5)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                self.assertEqual(result.stdout.splitlines(), expected + ["zen= go=k"])
+
 
 class LabelTests(unittest.TestCase):
     def setUp(self):
@@ -154,6 +171,16 @@ class LabelTests(unittest.TestCase):
         self.pane["terminal_title_stripped"] = "Shell title"
         calls = self.fire()
         self.assertFalse(any(call[:2] == ["pane", "report-metadata"] for call in calls))
+
+    def test_opencode_session_title_drops_its_prefix_and_the_default_title_is_ignored(self):
+        self.pane["agent"] = "opencode"
+        self.pane["agent_session"] = {"value": "ses_a"}
+        for terminal, expected in (("OC | Fix login flow", "Fix login flow"), ("OpenCode", None)):
+            with self.subTest(terminal=terminal):
+                self.log.unlink(missing_ok=True)
+                self.pane["terminal_title_stripped"] = terminal
+                reports = [call[-1] for call in self.fire() if call[:2] == ["pane", "report-metadata"]]
+                self.assertEqual(reports, [expected] if expected else [])
 
     def test_matching_pane_label_still_names_default_tab(self):
         self.pane["title"] = "New label"

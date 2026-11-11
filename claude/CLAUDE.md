@@ -40,7 +40,8 @@ a smaller function.
   one-line comment, and change narration ("used to live in", "now uses X instead of Y")
 - This is enforced, not just asked: Claude Code with the
   claude/hooks/comment-guard.ts PreToolUse hook, pi with the
-  pi/extensions/comment-guard.ts extension, both heuristics. A rejected
+  pi/extensions/comment-guard.ts extension, OpenCode with the
+  opencode/plugins/hooks plugin, all heuristics. A rejected
   edit comes back with the offending comment quoted - condense it and resend,
   never work around the guard.
 
@@ -48,7 +49,8 @@ a smaller function.
 
 - Token-heavy commands (git, ls, gh, kubectl, ...) are rewritten through `rtk`
   transparently before they run: Claude Code, zcode and codex do it with a
-  PreToolUse hook, pi with the pi/extensions/rtk-rewrite.ts extension. All ask rtk itself
+  PreToolUse hook, pi with the pi/extensions/rtk-rewrite.ts extension, OpenCode
+  with the opencode/plugins/hooks plugin. All ask rtk itself
   (`rtk hook check`), so the rewrite rules live in rtk alone.
 - Claude Code only: inside a `.claude/worktrees/` checkout git is NOT rewritten
   (claude/hooks/rtk-rewrite.sh) - worktree isolation refuses `rtk git`, and
@@ -65,7 +67,8 @@ a smaller function.
   --retry 10` does the retrying; to wait on a command, run it in the background
   and act on the notification when it finishes.
 - Rejected in: Claude Code and codex with their PreToolUse hooks, pi with the
-  pi/extensions/no-sleep.ts extension. All run `claude/hooks/no-sleep.sh`, so
+  pi/extensions/no-sleep.ts extension, OpenCode with the opencode/plugins/hooks
+  plugin. All run `claude/hooks/no-sleep.sh`, so
   the pattern lives in that one file.
 - Claude Code only: `run_in_background` on the Bash tool, then its task
   notification, or `TaskOutput` with `block: true`.
@@ -78,7 +81,8 @@ a smaller function.
   `.` or `git+file://$PWD`, `--inputs-from .`, or read nixpkgs from flake.lock
   with `builtins.fetchTree`
 - Rejected in: Claude Code and codex with their PreToolUse hooks, pi with the
-  pi/extensions/no-path-flake.ts extension. All run
+  pi/extensions/no-path-flake.ts extension, OpenCode with the
+  opencode/plugins/hooks plugin. All run
   `claude/hooks/no-path-flake.sh`, so the pattern lives in that one file
 
 # Browser work (Claude Code only)

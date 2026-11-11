@@ -18,7 +18,7 @@ if [ -n "${HERDR_BIN_PATH:-}" ]; then
 fi
 sh "$HOME/.claude/hooks/herdr-tab-name.sh" --auto >/dev/null 2>&1 || true
 
-# The same tick publishes the z.ai plan windows to omp and pi panes as the
+# The same tick publishes the z.ai plan windows to omp, pi and opencode panes as the
 # sidebar's $zai_limit (usagebar has no zai route; herdr/zai-quota.sh). It
 # throttles itself to a minute, so the 5s tick costs one stat call
 sh "$HOME/.config/herdr/zai-quota.sh" >/dev/null 2>&1 || true

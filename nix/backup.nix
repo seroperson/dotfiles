@@ -169,6 +169,9 @@ in
         "${home}/.claude/projects/*/*/tool-results"
         "${home}/.claude/shell-snapshots"
         "${home}/.pi/agent/npm"
+        "${home}/.local/share/opencode/snapshot"
+        "${home}/.local/share/opencode/repos"
+        "${home}/.local/share/opencode/log"
         "${home}/.local/state/nix"
       ];
 

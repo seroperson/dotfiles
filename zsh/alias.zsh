@@ -299,6 +299,41 @@ ompgo() {
     omp --model "opencode-go/$model" "$@"
 }
 
+# the bare OpenCode TUI has no --model flag; the private server the wrapper starts reads this inline config instead
+_opencode_model() {
+    OPENCODE_CONFIG_CONTENT="{\"model\":\"$1\"}" opencode "${@:2}"
+}
+
+ocds() {
+    _opencode_model deepseek/deepseek-v4-pro "$@"
+}
+
+ocz() {
+    _opencode_model zai-coding-plan/glm-5.3-flash "$@"
+}
+
+ocgo() {
+    local model=$1
+    if [[ -z $model || $model == -* ]]; then
+        model=$({ print 'provider model'; opencode models --standalone | awk -F/ '$1 == "opencode-go" { print $1, $2 }' } |
+            column -t | _opencode_go_pick)
+        [[ -n $model ]] || return 1
+    else
+        shift
+    fi
+    _opencode_model "opencode-go/$model" "$@"
+}
+
+# Zen's free models answer only OpenCode's own client, which is why they live here and not in pi or omp
+oczen() {
+    local model=glm-5.3-flash-free
+    if [[ -n $1 && $1 != -* ]]; then
+        model=$1
+        shift
+    fi
+    _opencode_model "opencode/$model" "$@"
+}
+
 # Codex lookup is opt-in because picr and ompcr do not import Codex rollouts
 _session_resolve() {
 	emulate -L zsh
@@ -469,6 +504,19 @@ codexcr() {
 	fi
 }
 
+# OpenCode keeps sessions in sqlite, out of _session_resolve's reach, and --session creates any id it does not know
+occr() {
+	emulate -L zsh
+	if (( $# == 0 )); then
+		opencode --continue
+		return
+	fi
+	[[ $1 == ses_* ]] || { print -u2 "occr: OpenCode session ids only (ses_...)"; return 1 }
+	local -a initial
+	(( $# > 1 )) && initial=(--prompt "${*:2}")
+	opencode --session "$1" "${initial[@]}"
+}
+
 # Browser MCPs (chrome-devtools, vibe-annotations) are opt-in: they cost
 # tool-schema tokens in every session, so plain claude/pi/omp start without
 # them and these variants add them for that session only (claude-browser
@@ -476,6 +524,7 @@ codexcr() {
 alias pi-browser='BROWSER_MCP=1 pi'
 alias omp-browser='BROWSER_MCP=1 omp'
 alias codex-browser='codex --profile browser'
+alias opencode-browser='BROWSER_MCP=1 opencode'
 
 # {{{ common typos
 

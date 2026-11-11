@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publish the z.ai coding-plan windows to omp and pi panes as the sidebar's
+# Publish the z.ai coding-plan windows to omp, pi and opencode panes as the sidebar's
 # $zai_limit token, the way zcode/hooks/herdr.sh fills $zcode_limit
 #
 # usagebar has no zai subscription route (its internal/limitscore/route.go
@@ -185,7 +185,7 @@ last=""
 [ "$value" = "$last" ] && exit 0
 
 "$bin" pane list 2>/dev/null |
-	jq -r '.result.panes[] | select(.agent == "omp" or .agent == "pi") | "\(.pane_id) \(.agent)"' |
+	jq -r '.result.panes[] | select(.agent == "omp" or .agent == "pi" or .agent == "opencode") | "\(.pane_id) \(.agent)"' |
 	while IFS=' ' read -r pane agent; do
 		[ -n "$pane" ] || continue
 		"$bin" pane report-metadata "$pane" --source zai-quota --agent "$agent" \
