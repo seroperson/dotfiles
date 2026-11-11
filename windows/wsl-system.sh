@@ -79,6 +79,15 @@ if [ -f "$substituter" ]; then
   }
 fi
 
+put /etc/nix/agents.conf <<'EOF'
+extra-substituters = https://cache.numtide.com
+extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+EOF
+grep -qxF '!include agents.conf' /etc/nix/nix.conf || {
+  printf '%s\n' '!include agents.conf' >> /etc/nix/nix.conf
+  changed+=(/etc/nix/nix.conf)
+}
+
 # each nix client reads it on startup, so unlike the daemon settings it needs no restart and stays out of changed
 printf 'warn-large-path-threshold = 2G\n' > /etc/nix/client.conf
 grep -qxF '!include client.conf' /etc/nix/nix.conf || echo '!include client.conf' >> /etc/nix/nix.conf

@@ -1,9 +1,15 @@
-{ config, lib, pkgs, useSymlinks, dotfilesDirectory, hermesAgent, xmcpSrc, threadsMcpSrc, ... }:
+{ config, lib, pkgs, useSymlinks, dotfilesDirectory, hermesAgent, llmAgents, xmcpSrc, threadsMcpSrc, ... }:
 let
   inherit (import ./utils.nix { inherit config useSymlinks dotfilesDirectory; sourceDirectory = ../.; })
     fileReference;
 
   hermesHome = "${lib.removeSuffix "/" config.home.homeDirectory}/.hermes";
+  hermesPackage = llmAgents.hermes-agent // {
+    # The upstream module needs this interpreter only to read the package's schema version
+    hermesVenv = pkgs.writeShellScriptBin "python3" ''
+      PYTHONPATH=${llmAgents.hermes-agent.src} exec ${llmAgents.hermes-agent.pmRuntime}/bin/python3 "$@"
+    '';
+  };
   # absolute, because the shell-hook consent entries below must match verbatim
   dcgHook = "${hermesHome}/agent-hooks/dcg-guard.sh";
   tabNameHook = "${hermesHome}/agent-hooks/herdr-tab-name.sh";
@@ -73,6 +79,7 @@ in
     # ~/.hermes/.env since a systemd unit never sources machine-based.zshenv
     services.hermes-agent = {
       enable = true;
+      package = hermesPackage;
       # the module's default keeps homeDirectory's trailing slash: /home/<user>//.hermes
       inherit hermesHome;
 

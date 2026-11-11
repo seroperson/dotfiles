@@ -1,5 +1,6 @@
 {
   omp,
+  binaryPackages,
   ...
 }:
 {
@@ -10,6 +11,7 @@
   # /settings edits made inside omp are lost on the next switch
   programs.omp = {
     enable = true;
+    package = binaryPackages.omp;
 
     settings = {
       # foreign user-level roots are opt-in: this pulls ~/.claude/CLAUDE.md in

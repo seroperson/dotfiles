@@ -3,56 +3,31 @@
 
   nixConfig = {
     experimental-features = [ "nix-command" "flakes" ];
+    extra-substituters = [ "https://cache.numtide.com" ];
+    extra-trusted-public-keys = [ "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=" ];
   };
 
   inputs = {
     # Specify the source of Home Manager and Nixpkgs.
     nixpkgs = {
-      url = "github:nixos/nixpkgs/release-25.11";
+      url = "github:nixos/nixpkgs/release-26.05";
     };
     nixpkgs-unstable = {
       url = "github:nixos/nixpkgs/nixos-unstable";
     };
     home-manager = {
-      url = "github:nix-community/home-manager/release-25.11";
+      url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nix-claude-code = {
       url = "github:ryoppippi/nix-claude-code";
     };
     # bumps coding agents daily, so pi lands here days before nixpkgs-unstable.
-    # deliberately not following our nixpkgs: its npmDepsHash values are computed
-    # with fetcherVersion = 2, which release-25.11's fetchNpmDeps predates
     llm-agents = {
       url = "github:numtide/llm-agents.nix";
     };
-    # tracks herdr master, which carries features (tab_bar_right) and fixes
-    # weeks before they reach a stable release and then nixpkgs-unstable; no
-    # binary cache, so each bump is a ~6min source build on this machine.
-    # deliberately not following our nixpkgs: the build pins its own
-    # nixpkgs-unstable + rust-overlay toolchain
-    # pinned to a tag (preview or release): bumps are explicit - pick the newest
-    # tag at https://github.com/herdrdev/herdr/releases and swap it below
-    herdr = {
-      url = "github:herdrdev/herdr/v0.9.3";
-    };
-    # not in nixpkgs and ships no nix expression; source-only input built in
-    # home.nix via rustPlatform.buildRustPackage
-    agf = {
-      url = "github:subinium/agf/v0.15.1";
-      flake = false;
-    };
-    # not in nixpkgs and ships no nix expression; built in nix/guard.nix. Pinned
-    # to a commit rather than a tag: upstream tags lag the manifest by releases
-    dcg = {
-      url = "github:Dicklesworthstone/destructive_command_guard/5ed0250a5a3811bdb639dde128fd0d3872a9de8f";
-      flake = false;
-    };
-    # ships its own Home Manager module, imported in nix/hermes.nix. Pinned to a
-    # main commit: the newest tag (v2026.9.24) predates its GLM-5.3 thinking fix.
-    # deliberately not following our nixpkgs: its uv2nix build pins nixos-unstable
     hermes-agent = {
-      url = "github:NousResearch/hermes-agent/0670ba45240b734c1e6f6d1d5ead87233f37df49";
+      url = "github:NousResearch/hermes-agent/v0.23.0";
     };
     # X's official MCP server: a bare server.py with no tags or nix expression;
     # built and patched in nix/hermes.nix
@@ -67,14 +42,12 @@
       url = "github:poisonstefani-dev/threads-mcp/fc21f137e8b2c660b0acbbc901be6d101ed958c4";
       flake = false;
     };
-    # can1357's pi fork (binary `omp`); pinned to a release tag like herdr so
-    # bumps stay explicit - its own HM module owns ~/.omp/agent/config.yml
     omp = {
-      url = "github:can1357/oh-my-pi/v18.12.6";
+      url = "github:can1357/oh-my-pi/v18.18.3";
     };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, herdr, agf, dcg, hermes-agent, xmcp, threads-mcp, omp, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, home-manager, nix-claude-code, llm-agents, hermes-agent, xmcp, threads-mcp, omp, ... }:
     let
       # linux is the system used for the preview-only outputs (devShell + docker)
       linuxSystem = "x86_64-linux";
@@ -89,9 +62,8 @@
           extraSpecialArgs = {
             inherit useSymlinks homeDirectory username dotfilesDirectory proxy;
             llmAgents = llm-agents.packages.${system};
-            herdrUpstream = herdr.packages.${system}.herdr;
-            agfSrc = agf;
-            dcgSrc = dcg;
+            herdrUpstream = nixpkgs-unstable.legacyPackages.${system}.herdr;
+            binaryPackages = import ./nix/binaries.nix { inherit pkgs; };
             hermesAgent = hermes-agent;
             inherit omp;
             xmcpSrc = xmcp;
