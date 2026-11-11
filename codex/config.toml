@@ -27,6 +27,9 @@ trust_level = "trusted"
 [projects."/home/seroperson/Development/pekingese/pekingese-showdown"]
 trust_level = "trusted"
 
+[projects."/home/seroperson/hunt-re"]
+trust_level = "trusted"
+
 [tui]
 # pinned from /statusline: model, plan window, cwd, context used, weekly window
 status_line = ["model-with-reasoning", "five-hour-limit", "current-dir", "context-used", "weekly-limit"]
