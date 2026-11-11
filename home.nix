@@ -23,15 +23,18 @@ let
   # tracks; bump rev + patch together when upstream moves
   usagebarFork = pkgs.buildGoModule {
     pname = "usagebar";
-    version = "0.5.10+zai.1";
+    version = "0.5.24+zai.1.codex.1";
     src = pkgs.fetchFromGitHub {
       owner = "senna-lang";
       repo = "herdr-agent-usage";
-      rev = "0eb3abc607ff7486891a4d1e028a0709b0d278f8";
-      hash = "sha256-uRyvX0bjaRaNVuRKe4rmZ+r5Q5n0+NxQjqdlR6MFc0w=";
+      rev = "v0.5.24";
+      hash = "sha256-vlVYd7LnFIjekTjJp9I/4Inoo9Jxz4nlfJCN5+kDomU=";
     };
-    patches = [ ./herdr/patches/usagebar--zai-coding-plan.patch ];
-    vendorHash = "sha256-cu6NdsSU1dzy3suV6IrQUpqjYEWAFf45t/mxo3dwAp4=";
+    patches = [
+      ./herdr/patches/usagebar--zai-coding-plan.patch
+      ./herdr/patches/usagebar--codex-app-server.patch
+    ];
+    vendorHash = "sha256-hbuaZ7QTyOb4OwBR9ZsSpzRLHGgC+0ooQ58Tc+bb62Y=";
     subPackages = [ "cmd/usagebar" ];
     env.CGO_ENABLED = "0";
   };

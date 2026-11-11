@@ -1,50 +1,35 @@
 diff --git a/internal/limits/collect.go b/internal/limits/collect.go
-index cdb7159..11b19d9 100644
 --- a/internal/limits/collect.go
 +++ b/internal/limits/collect.go
-@@ -42,6 +42,8 @@ type CollectOptions struct {
- 	Codex    []CodexProfileCollector
- 	OpenCode []OpenCodeProfileCollector
- 	Grok     []GrokProfileCollector
-+	// Zai collects the z.ai coding-plan windows OMP observes in agent.db
-+	Zai LimitsCollector
+@@ -57,6 +57,7 @@
+ 	// Devin likewise keeps one login per machine (credentials.toml), so it is
+ 	// a single injectable collector too.
+ 	Devin LimitsCollector
++	Zai   LimitsCollector
  	// Attach activity after collection (injectable for tests).
  	Attach func(providers []ProviderLimits, nowMs int64) []ProviderLimits
  	// Only restricts collection to these provider ids (nil = all providers).
-@@ -134,6 +136,7 @@ func DefaultCollectOptions() CollectOptions {
+@@ -149,6 +150,7 @@
  		Codex:    codexCollectors,
  		Grok:     grokCollectors,
  		OpenCode: openCodeCollectors,
 +		Zai:      CollectZaiLimits,
- 	}
+ 		Antigravity: func(_ *string, nowMs int64) ProviderLimits {
+ 			return CollectAntigravityLimits(nowMs, CollectAntigravityLimitsOptions{})
+ 		},
+@@ -188,6 +190,7 @@
+ 		label: "Devin",
+ 		field: func(o CollectOptions) LimitsCollector { return o.Devin },
+ 	},
++	{id: "zai", label: "z.ai", field: func(opts CollectOptions) LimitsCollector { return opts.Zai }},
  }
  
-@@ -148,7 +151,9 @@ func DefaultCollectOptions() CollectOptions {
- var singleCollectorQuotaSpecs = []struct {
- 	id, label string
- 	field     func(CollectOptions) LimitsCollector
--}{}
-+}{
-+	{id: "zai", label: "z.ai", field: func(opts CollectOptions) LimitsCollector { return opts.Zai }},
-+}
- 
  // CollectAllProviderLimits runs collectors in display order: each configured
- // Claude profile (config order) -> Codex -> OpenCode -> Grok, then attaches
 diff --git a/internal/limits/zailimits.go b/internal/limits/zailimits.go
 new file mode 100644
-index 0000000..0ee3ea9
 --- /dev/null
 +++ b/internal/limits/zailimits.go
-@@ -0,0 +1,33 @@
-+/**
-+ * Collector for the z.ai coding-plan windows OMP observes
-+ *
-+ * z.ai bills coding plans through an API key and runs no vendor CLI, so the
-+ * only local record of its credit-quota windows is OMP's agent.db
-+ * usage_history. The windows reach this collector through the shared route
-+ * table (SubscriptionRouteForProviderAuth), keeping multi-account setups
-+ * attributable the same way as every other borrowed observation
-+ */
+@@ -0,0 +1,22 @@
 +package limits
 +
 +import (
@@ -52,8 +37,6 @@ index 0000000..0ee3ea9
 +	"github.com/senna-lang/herdr-agent-usage/internal/providers/omp"
 +)
 +
-+// CollectZaiLimits renders the z.ai coding-plan windows from OMP's
-+// usage_history, labeled as borrowed because OMP, not z.ai, observed them
 +func CollectZaiLimits(_ *string, nowMs int64) ProviderLimits {
 +	rows := omp.LatestUsageWindows(omp.ResolveAgentDBPath())
 +	accounts := limitscore.AccountWindowsFromOMP(rows)
@@ -70,38 +53,35 @@ index 0000000..0ee3ea9
 +	return limitscore.BorrowedProviderLimits(*obs, "zai", "z.ai", nowMs)
 +}
 diff --git a/internal/limitscore/route.go b/internal/limitscore/route.go
-index 5053955..9f3cd2e 100644
 --- a/internal/limitscore/route.go
 +++ b/internal/limitscore/route.go
-@@ -39,6 +39,11 @@ func SubscriptionRouteForProviderAuth(backendID, credentialType string) (Subscri
+@@ -39,6 +39,9 @@
  	switch strings.ToLower(strings.TrimSpace(backendID)) {
  	case "opencode-go":
  		return SubscriptionRoute{CollectorProviderID: "opencode", DisplayProviderID: "opencode-go"}, true
 +	case "zai":
-+		// z.ai coding plans bill through an API key, yet the server reports
-+		// per-account credit-quota windows that OMP records in agent.db
-+		// usage_history, so the plan owns real windows to display
++		// Coding plans use API keys, but OMP records their server-reported quota windows
 +		return SubscriptionRoute{CollectorProviderID: "zai", DisplayProviderID: "z.ai"}, true
  	case "xai-oauth":
  		return SubscriptionRoute{CollectorProviderID: "grok", DisplayProviderID: "grok"}, true
  	case "anthropic":
 diff --git a/internal/limitscore/windowpool.go b/internal/limitscore/windowpool.go
-index 8fb03dc..5c40c05 100644
 --- a/internal/limitscore/windowpool.go
 +++ b/internal/limitscore/windowpool.go
-@@ -111,6 +111,7 @@ var LimitIDSlotTables = map[string]func(limitID string) (windowSlot, int){
- 	"codex":    codexLimitIDSlot,
+@@ -116,6 +116,7 @@
  	"grok":     grokLimitIDSlot,
+ 	"kilo":     kiloLimitIDSlot,
  	"opencode": opencodeLimitIDSlot,
 +	"zai":      zaiLimitIDSlot,
  }
  
- // slotForLimitID maps an OMP limit_id to a display slot and fallback duration.
-@@ -126,6 +127,17 @@ func slotForLimitID(providerID, limitID string) (windowSlot, int) {
- 	return slotNone, 0
- }
- 
-+// zaiLimitIDSlot maps the credit-quota windows z.ai reports for coding plans
+ // slotForLimitID maps an observed limit_id to a display slot and fallback
+@@ -152,6 +153,16 @@
+ 		return slotTertiary
+ 	}
+ 	return slotNone
++}
++
 +func zaiLimitIDSlot(limitID string) (windowSlot, int) {
 +	switch limitID {
 +	case "zai:credits:5h":
@@ -110,33 +90,21 @@ index 8fb03dc..5c40c05 100644
 +		return slotSecondary, 10080
 +	}
 +	return slotNone, 0
-+}
-+
- func claudeLimitIDSlot(limitID string) (windowSlot, int) {
- 	switch limitID {
- 	case "anthropic:5h":
-@@ -133,7 +145,7 @@ func claudeLimitIDSlot(limitID string) (windowSlot, int) {
- 	case "anthropic:7d":
- 		return slotSecondary, 10080
- 	}
--	// anthropic:extra carries no window semantics the panel can render.
-+	// anthropic:extra carries no window semantics the panel can render
- 	return slotNone, 0
  }
  
+ func claudeLimitIDSlot(limitID string) (windowSlot, int) {
 diff --git a/internal/providers/registry.go b/internal/providers/registry.go
-index 32e95cc..cb2cca7 100644
 --- a/internal/providers/registry.go
 +++ b/internal/providers/registry.go
-@@ -18,6 +18,7 @@ import (
- 	"github.com/senna-lang/herdr-agent-usage/internal/providers/grok"
+@@ -23,6 +23,7 @@
+ 	"github.com/senna-lang/herdr-agent-usage/internal/providers/kilo"
  	"github.com/senna-lang/herdr-agent-usage/internal/providers/omp"
  	"github.com/senna-lang/herdr-agent-usage/internal/providers/opencode"
 +	"github.com/senna-lang/herdr-agent-usage/internal/providers/zai"
  )
  
  // Capability describes a limits/billing-relevant trait of a provider. This is
-@@ -65,6 +66,7 @@ var Registrations = []Registration{
+@@ -90,6 +91,7 @@
  	{omp.Provider, []Capability{CapRoutesToCollector}},
  	{omp.PiProvider, []Capability{CapRoutesToCollector}},
  	{opencode.Provider, []Capability{CapOwnsSubscriptionQuota}},
@@ -146,20 +114,9 @@ index 32e95cc..cb2cca7 100644
  // All registered providers.
 diff --git a/internal/providers/zai/provider.go b/internal/providers/zai/provider.go
 new file mode 100644
-index 0000000..404da78
 --- /dev/null
 +++ b/internal/providers/zai/provider.go
-@@ -0,0 +1,22 @@
-+/**
-+ * z.ai coding-plan backend
-+ *
-+ * z.ai plans run no vendor CLI of their own: OMP and Pi drive the plan
-+ * through an API key, and OMP records the server-reported credit-quota
-+ * windows in agent.db usage_history. This registration gives the limits
-+ * layer a "zai" quota owner (see SubscriptionRouteForProviderAuth and
-+ * windowpool.go's slot table); no herdr agent is named "zai", so the usage
-+ * resolver itself is never called
-+ */
+@@ -0,0 +1,11 @@
 +package zai
 +
 +import (
@@ -167,7 +124,6 @@ index 0000000..404da78
 +	"github.com/senna-lang/herdr-agent-usage/internal/provider"
 +)
 +
-+// Provider is the z.ai coding-plan registration
 +var Provider = provider.FuncProvider{
 +	ID:   "zai",
 +	Func: func(provider.UsageResolveInput) *core.ContextUsage { return nil },

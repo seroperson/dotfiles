@@ -1,12 +1,12 @@
 id = "usagebar"
 name = "Agent Usage"
-version = "0.5.10+zai.1"
+version = "0.5.24+zai.1.codex.1"
 # Configurable sidebar rows and metadata tokens landed in Herdr 0.7.4
 min_herdr_version = "0.7.4"
-description = "Sidebar context meters, provider limit windows, and rate-limit toasts for Claude, Codex, OpenCode Go, OMP, Pi coding agent, and Grok - plus a z.ai coding-plan block rendered from OMP's usage_history"
+description = "Sidebar context meters, provider limit windows, and rate-limit toasts for Claude, Codex, OpenCode Go, OMP, Pi coding agent, Grok, Kilo Code, Devin, and Hermes Agent, plus context meters for Cursor - includes a z.ai coding-plan block rendered from OMP's usage_history"
 platforms = ["macos", "linux"]
 
-# Local fork of github:senna-lang/herdr-agent-usage pinned at 0eb3abc: the
+# Local fork of github:senna-lang/herdr-agent-usage pinned at v0.5.24: the
 # bin/usagebar binary is built by home.nix (usagebarFork) with
 # herdr/patches/usagebar--zai-coding-plan.patch applied, and linked here by
 # the linkHerdrUsagebar activation, so plugin reinstalls can never drop the
