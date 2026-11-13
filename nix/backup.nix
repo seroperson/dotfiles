@@ -3,6 +3,12 @@ let
   home = pkgs.lib.removeSuffix "/" homeDirectory;
   # /mnt/d, not the ext4 root: a repo inside the vhdx dies with the vhdx
   repo = "/mnt/d/wsl-backups/restic";
+  retention = [
+    "--keep-hourly 24"
+    "--keep-daily 14"
+    "--keep-weekly 8"
+    "--keep-monthly 12"
+  ];
 
   # the latest snapshot copied into a fresh repo keeps the archive encrypted
   # with the same password, and wslconfig goes first so tar.exe -q finds it fast
@@ -38,8 +44,7 @@ in
   services.restic.enable = pkgs.stdenv.isLinux;
 
   # restic exits 3 when the backup succeeded but some source file was
-  # unreadable; without this the unit aborts before its later ExecStart lines
-  # and `forget --prune` never runs, so snapshots accumulate forever
+  # unreadable, which is no reason to mark the hourly unit failed
   systemd.user.services = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
     restic-backups-local.Service.SuccessExitStatus = "3";
     # caps page cache too, which WSL otherwise keeps pinned on the Windows side
@@ -53,7 +58,11 @@ in
       Service = {
         Type = "oneshot";
         Environment = [ "RESTIC_CACHE_DIR=%C/restic" ];
-        ExecStart = "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${home}/.config/restic/password --retry-lock 1h check";
+        # a prune after every hourly backup cost about as much CPU as the backup itself
+        ExecStart = [
+          "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${home}/.config/restic/password --retry-lock 1h forget --prune ${pkgs.lib.concatStringsSep " " retention}"
+          "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${home}/.config/restic/password --retry-lock 1h check"
+        ];
         MemoryHigh = "2G";
       };
     };
@@ -173,17 +182,20 @@ in
         "${home}/.local/share/opencode/repos"
         "${home}/.local/share/opencode/log"
         "${home}/.local/state/nix"
+        # git checkouts whose commits live in the main repo; they were 3/4 of the files every hourly run walked
+        "${home}/**/.claude/worktrees"
+        "${home}/.cargo/registry"
+        "${home}/go/pkg"
+        "${home}/.codex/.tmp"
+        "${home}/.dotnet/sdk"
+        "${home}/.triton/cache"
+        "${home}/.nuget/packages"
+        "${home}/.local/share/video-guru/venvs"
       ];
 
-      # pruneOpts would turn it on after every hourly run, restic-check-local does it daily
+      # pruneOpts or checkOpts would run after every hourly backup, restic-check-local does both daily
       runCheck = false;
-
-      pruneOpts = [
-        "--keep-hourly 24"
-        "--keep-daily 14"
-        "--keep-weekly 8"
-        "--keep-monthly 12"
-      ];
+      pruneOpts = [ ];
 
       timerConfig = {
         OnCalendar = "hourly";
