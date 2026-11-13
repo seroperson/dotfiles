@@ -22,12 +22,6 @@ version_check = false
 [ui]
 agent_panel_sort = "spaces"
 
-# Host stats, once, on the tab bar's right status area (herdr/sysstats.sh);
-# the same tick sweeps agent labels via claude/hooks/herdr-tab-name.sh --auto,
-# so a /rename lands without pressing prefix+u - hence the larger timeout
-tab_bar_right = [{ type = "command", command = "~/.config/herdr/sysstats.sh", interval_seconds = 5, timeout_seconds = 10 }]
-tab_bar_right_separator = " · "
-
 # Claude, omp and OpenCode name their own sessions and publish it as the terminal
 # title; pi and zcode publish none, so their hooks derive one from the first
 # prompt. Either way there is a label worth showing instead of the tab number,
@@ -70,13 +64,10 @@ rows = [
   # the contextual default renders $context dim, which is unreadable on the
   # panel background - catppuccin mocha blue, explicitly not dim.
   # $zcode_limit is the z.ai spend ("5h: N% · 7d: N%") published by
-  # zcode/hooks/herdr.sh, $zai_limit the same windows for omp, pi and opencode panes,
-  # rendered like omp's own footer ("5h 14% (59m) · 7d 37% (5d 19h)") by
-  # herdr/zai-quota.sh from z.ai's quota API. Deliberately not
-  # usagebar's $limit - it has no zai subscription route, so on these rows it
-  # carries pay-as-you-go session spend instead of plan quota, and on claude's
-  # rows it would open the column everywhere
-  [{ token = "$context", fg = "#89b4fa", dim = false }, { token = "$zcode_limit", fg = "#89dceb", dim = false }, { token = "$zai_limit", fg = "#89dceb", dim = false }],
+  # zcode/hooks/herdr.sh. Deliberately not usagebar's $limit - it has no zai
+  # subscription route, so on these rows it carries pay-as-you-go session spend
+  # instead of plan quota, and on claude's rows it would open the column everywhere
+  [{ token = "$context", fg = "#89b4fa", dim = false }, { token = "$zcode_limit", fg = "#89dceb", dim = false }],
   # $limit (plan window / session spend, all agents) stays disabled - restore
   # by adding it to a row above
 ]
@@ -128,8 +119,7 @@ command = "agent-mark.cycle"
 description = "Agent mark: cycle color"
 
 # Claude announces a /rename to no hook, so its row otherwise waits for the
-# next reply to pick it up (claude/hooks/herdr-tab-name.sh); the sysstats tick
-# sweeps labels on its own, this forces a pass on demand
+# next reply to pick it up (claude/hooks/herdr-tab-name.sh); this forces a pass on demand
 [[keys.command]]
 key = "prefix+u"
 type = "shell"

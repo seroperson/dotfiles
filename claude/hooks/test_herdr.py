@@ -149,7 +149,7 @@ class LabelTests(unittest.TestCase):
         stub.chmod(0o755)
         self.env = {**os.environ, "HOME": str(self.root), "PATH": str(self.root) + os.pathsep + os.environ["PATH"], "HERDR_ENV": "1", "HERDR_SOCKET_PATH": "/fixture.sock", "HERDR_PANE_ID": "pane-a", "FIXTURE_ROOT": str(self.root)}
 
-    def fire(self, mode="--auto", payload=None, label="Manual tab"):
+    def fire(self, mode="--all", payload=None, label="Manual tab"):
         self.state.write_text(json.dumps({"pane": self.pane, "label": label}))
         result = subprocess.run(["sh", str(HOOKS / "herdr-tab-name.sh"), *([mode] if mode else [])], input=json.dumps(payload or {}), text=True, capture_output=True, env=self.env, timeout=10)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
@@ -197,7 +197,7 @@ class LabelTests(unittest.TestCase):
 
     def test_no_socket_never_contacts_herdr_in_any_mode(self):
         self.env["HERDR_SOCKET_PATH"] = ""
-        for mode in ("", "--auto", "--all"):
+        for mode in ("", "--all"):
             self.assertEqual(self.fire(mode=mode), [])
 
 

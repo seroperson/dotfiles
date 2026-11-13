@@ -487,15 +487,6 @@ in
     "herdr/config.toml" = {
       source = fileReference ./herdr/config.toml;
     };
-    # one-shot stats line for the [ui] tab_bar_right entry in herdr/config.toml
-    "herdr/sysstats.sh" = {
-      source = fileReference ./herdr/sysstats.sh;
-    };
-    # z.ai plan windows for the sidebar's $zai_limit token, driven by the
-    # sysstats tick because usagebar has no zai subscription route
-    "herdr/zai-quota.sh" = {
-      source = fileReference ./herdr/zai-quota.sh;
-    };
     # herdr's omp agent-state integration, vendored from the herdr binary for
     # nix/omp.nix to load as an explicit omp extension
     "herdr/omp-agent-state.ts" = {
@@ -646,11 +637,18 @@ in
     herdr-resume-watcher = {
       Unit.Description = "Map Codex panes to their locally owned sessions";
       Service = {
-        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin:${pkgs.python3}/bin" ];
+        Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin:${pkgs.findutils}/bin:${pkgs.python3}/bin" ];
         ExecStart = let
+          # a python scan every 5s with no codex running was the watcher's whole idle cost
           watcher = pkgs.writeShellScript "herdr-resume-watcher-loop" ''
             while true; do
-              ${pkgs.bash}/bin/bash ${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/hooks/herdr-resume-watcher.sh || true
+              # builtin reads of every comm, since pgrep alone cost 20ms of CPU per tick
+              for comm in /proc/[0-9]*/comm; do
+                if { IFS= read -r name <"$comm"; } 2>/dev/null && [ "$name" = codex ]; then
+                  ${pkgs.bash}/bin/bash ${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/hooks/herdr-resume-watcher.sh || true
+                  break
+                fi
+              done
               ${pkgs.coreutils}/bin/sleep 5
             done
           '';
