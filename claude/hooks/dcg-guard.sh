@@ -27,7 +27,16 @@ command -v jq >/dev/null 2>&1 || deny "jq not on PATH, cannot validate verdict"
 command -v timeout >/dev/null 2>&1 || deny "timeout not on PATH"
 command -v python3 >/dev/null 2>&1 || deny "python3 not on PATH"
 
-input=$(printf '%s' "$input" | python3 -c '
+# the python pass only unwraps rtk prefixes, so input that never mentions rtk is validated by one jq instead
+expected=""
+case $input in
+  *rtk*) ;;
+  *)
+    input=$(printf '%s' "$input" | jq -cse 'if length == 1 and (.[0].tool_input.command | type) == "string" and (.[0].tool_input.command | test("\\S")) then .[0] else error("missing command") end' 2>/dev/null) || deny "could not normalize hook input"
+    expected=1
+    ;;
+esac
+[ -n "${expected:-}" ] || input=$(printf '%s' "$input" | python3 -c '
 import json, re, sys
 
 event = json.load(sys.stdin)
@@ -64,7 +73,7 @@ if unwrapped != command:
     event["tool_input"]["command"] = unwrapped
     print(json.dumps(event))
 ') || deny "could not normalize hook input"
-expected=$(printf '%s\n' "$input" | jq -s length) || deny "could not validate hook input"
+[ -n "${expected:-}" ] || expected=$(printf '%s\n' "$input" | jq -s length) || deny "could not validate hook input"
 
 verdict=$(printf '%s' "$input" | jq -c . | timeout "$GUARD_TIMEOUT" dcg hook --batch 2>/dev/null)
 status=$?

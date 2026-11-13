@@ -59,4 +59,7 @@ if [[ "${1:-}" == "--test" ]]; then
   exit $fail
 fi
 
-decide
+input=$(cat)
+# both patterns need one of these literals, so input without them skips the jq parse
+[[ $input == *getFlake* || $input == *path:* ]] || exit 0
+decide <<<"$input"

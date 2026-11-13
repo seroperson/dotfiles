@@ -54,4 +54,7 @@ if [[ "${1:-}" == "--test" ]]; then
   exit $fail
 fi
 
-decide
+input=$(cat)
+# a command that never spells sleep cannot match, so it skips the jq parse
+[[ $input == *sleep* ]] || exit 0
+decide <<<"$input"

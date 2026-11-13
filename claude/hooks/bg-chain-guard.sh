@@ -17,6 +17,12 @@ decide() {
   local cmd
   cmd=$(jq -r '.tool_input.command // ""')
   [[ -n "$cmd" ]] || return 0
+  # with &&, >&, &> and |& gone, no & left means nothing is backgrounded and the scan below cannot deny
+  local rest=${cmd//&&/}
+  rest=${rest//>&/}
+  rest=${rest//&>/}
+  rest=${rest//|&/}
+  [[ $rest == *'&'* ]] || return 0
   REASON="$REASON" CMD="$cmd" python3 - "$REASON" <<'PY'
 import json, re, sys, os
 
@@ -153,4 +159,6 @@ if [[ "${1:-}" == "--test" ]]; then
   exit $fail
 fi
 
-decide
+input=$(cat)
+[[ $input == *'&'* || $input == *'\u0026'* ]] || exit 0
+decide <<<"$input"
