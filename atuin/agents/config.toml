@@ -1,0 +1,6 @@
+update_check = false
+db_path = "~/.local/share/atuin-agents/history.db"
+record_store_path = "~/.local/share/atuin-agents/records.db"
+
+[logs]
+dir = "~/.cache/atuin/logs"

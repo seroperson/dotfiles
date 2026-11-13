@@ -56,7 +56,7 @@ async function rtkRewrite(command: string) {
 }
 
 async function atuin(args: string[], cwd: string) {
-  const { ok, stdout } = await run(["atuin", ...args], "", cwd, 10_000)
+  const { ok, stdout } = await run(["atuin-agents", ...args], "", cwd, 10_000)
   return ok ? stdout.trim() || undefined : undefined
 }
 

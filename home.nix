@@ -95,6 +95,8 @@ in
     zoxide # Frecency-based directory jumper (bound to `j`)
     # on trial: deleting it and switching undoes it, zsh falls back to zaw's ^r
     atuin # Shell history search (bound to ^r); agent hooks record what agents run
+    # agents log ~11k commands a day, their own db keeps ^r on yours instant
+    (writeShellScriptBin "atuin-agents" ''ATUIN_CONFIG_DIR="$HOME/.config/atuin-agents" exec ${atuin}/bin/atuin "$@"'')
     bat # Enhanced cat
     eza # Enhanced ls
     delta # Enhanced git-diff
@@ -461,6 +463,9 @@ in
     };
     "atuin/config.toml" = {
       source = fileReference ./atuin/config.toml;
+    };
+    "atuin-agents/config.toml" = {
+      source = fileReference ./atuin/agents/config.toml;
     };
     # single files, not the whole dir: OpenCode keeps cli.json and herdr's
     # integration files beside them

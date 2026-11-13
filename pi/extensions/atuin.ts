@@ -21,7 +21,7 @@ async function startHistory(
 ): Promise<string | undefined> {
 	try {
 		const result = await pi.exec(
-			"atuin",
+			"atuin-agents",
 			[
 				"history",
 				"start",
@@ -52,7 +52,7 @@ async function endHistory(
 ): Promise<void> {
 	try {
 		await pi.exec(
-			"atuin",
+			"atuin-agents",
 			["history", "end", historyId, "--exit", String(exitCode)],
 			{ cwd, timeout: ATUIN_TIMEOUT_MS },
 		);

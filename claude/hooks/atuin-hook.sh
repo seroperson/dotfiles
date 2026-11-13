@@ -3,5 +3,5 @@
 
 PATH="$HOME/.nix-profile/bin:$PATH"
 
-command -v atuin >/dev/null 2>&1 || exit 0
-exec atuin hook "$1"
+command -v atuin-agents >/dev/null 2>&1 || exit 0
+exec atuin-agents hook "$1"
