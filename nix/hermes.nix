@@ -86,7 +86,8 @@ in
       # unpinned, zai probes the pay-per-token endpoint ahead of the coding plan
       environment.GLM_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 
-      gateway.enable = gatewayReady;
+      # off by choice, the idle gateway held ~1% of a core; gatewayReady is all it needs to come back
+      gateway.enable = false;
       environmentFiles = lib.optional gatewayReady gatewayEnv;
 
       # the gateway unit's PATH is hermes, bash, coreutils and git only; the
@@ -212,11 +213,13 @@ in
       };
     };
 
-    systemd.user.services.hermes-agent.Service = {
-      # a user unit gets it via a userns that shows root's files as nobody's, which ssh refuses
-      PrivateTmp = lib.mkForce false;
-      # services.ssh-agent's socket (home.nix), shared with the shells
-      Environment = [ "SSH_AUTH_SOCK=%t/ssh-agent" ];
+    systemd.user.services.hermes-agent = lib.mkIf config.services.hermes-agent.gateway.enable {
+      Service = {
+        # a user unit gets it via a userns that shows root's files as nobody's, which ssh refuses
+        PrivateTmp = lib.mkForce false;
+        # services.ssh-agent's socket (home.nix), shared with the shells
+        Environment = [ "SSH_AUTH_SOCK=%t/ssh-agent" ];
+      };
     };
 
     # ~/.local/share/bin sits ahead of ~/.nix-profile/bin in PATH (see .zshenv)
