@@ -21,6 +21,7 @@ const EDIT_GUARDS: Guard[] = [
 ]
 // the patch tool speaks Codex's envelope, so Codex's splitter feeds it to the same edit guards
 const PATCH_GUARD: Guard = { argv: ["python3", join(HOOKS, "codex-edit-guard.py")], timeout: 20_000 }
+const PEAK_GUARD = join(HOOKS, "peak-guard.sh")
 
 function run(argv: string[], stdin: string, cwd: string, timeout: number) {
   return new Promise<{ ok: boolean; stdout: string }>((done) => {
@@ -115,9 +116,16 @@ export default Plugin.define({
       await atuin(["history", "end", id, "--exit", String(exitCode(event))], base)
     })
 
+    // fires before every model call, so a run on DeepSeek or z.ai stops at its first request inside peak hours
+    const peak = await ctx.session.hook("model.request", async (event) => {
+      const { ok, stdout } = await run([PEAK_GUARD, event.model.providerID, event.baseURL ?? ""], "", base, 5_000)
+      if (ok && stdout.trim()) throw new Error(stdout.trim())
+    })
+
     return () => {
       void before.dispose()
       void after.dispose()
+      void peak.dispose()
     }
   },
 })
