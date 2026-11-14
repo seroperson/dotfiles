@@ -69,8 +69,16 @@ Leave the human's own agents alone; update agents.md when the user enables or di
 3. Write the brief with the Write tool into your state dir (`briefs/draft-<name>.md`), then
    `herd send <name> <brief> [--read-only] [--allow-commit]`. herd appends the report protocol, the
    worker rules (no orchestration, no push, no commit unless `--allow-commit`) and sends a one-line pointer
+   - amend a task the worker already has, working or settled, with `herd send <name> <note-file> --note`:
+     same seq, same report path, same end token, notes kept as `briefs/<name>-<seq>-note-<k>.md`
 4. Right away arm `herd wait <name>` with Bash `run_in_background`. One wait per worker, herd refuses a
-   second; a new `send` or `init` replaces the old one (it exits 8, ignore that notice)
+   second; a new `send` or `init` replaces the old one (it exits 8, ignore that notice). A `--note` replaces
+   nothing: the armed wait keeps waiting for the same report
+5. **Every brief and every amendment goes through herd.** herd names the report and its end token, and
+   `herd wait` is the only watcher of it: never type into a worker's pane to change its task, and never
+   follow a report with `tail` or `inotifywait`. Your session's hook denies `herdr pane run`,
+   `herdr pane send-text` and `herdr agent prompt` at a registered worker (the spawn rename is the
+   exception), and any `tail` or `inotifywait` on a report
 
 A brief stands alone - the worker has none of your context:
 - **Objective:** the outcome in one or two sentences, product-level ("the user can X")
@@ -94,7 +102,7 @@ A brief stands alone - the worker has none of your context:
 | 8 | wait | replaced by a newer send or init | ignore |
 | 9 | wait | herdr server unreachable | check `herdr status`, tell the user |
 | 64 | any | usage error | fix the command, never read it as a worker state |
-| 75 | send | delivery unconfirmed | `herd read`, then `herd send <name> --retry` (never a fresh send) |
+| 75 | send | delivery unconfirmed | `herd read`, then `herd send <name> --retry` (`--note --retry` for an amendment) (never a fresh send) |
 
 ## Verifying
 
@@ -149,18 +157,18 @@ A brief stands alone - the worker has none of your context:
 - `--remove-worktree` only for worktrees herd created and only when clean; removing a worktree made the project's own way is the user's call
 - pekingese-showdown's `/worktree-close` commits, lands on `main`, pushes and deploys. Run it only when
   the user asks in this session and confirms through AskUserQuestion right before. Spawn the profile
-  routing.md names for it in that worktree once its author is idle or closed, and start it by prompt
-  (`herdr agent prompt <name> "Run the worktree-close skill for this worktree"`; slash syntax differs
-  between agents), never as a `herd send` brief, whose worker rules forbid pushing. `herd wait` follows
-  briefs only, so watch it with `herdr agent wait <name>` (run_in_background), then check the commit is
-  on `origin/main`
+  routing.md names for it in that worktree once its author is idle or closed, then let the user send
+  `herdr agent prompt <name> "Run the worktree-close skill for this worktree"` in that pane (slash
+  syntax differs between agents): the hook denies that prompt to you, and a `herd send` brief's worker
+  rules forbid pushing. `herd wait` follows briefs only, so the user watches it with
+  `herdr agent wait <name>` (run_in_background), then you check the commit is on `origin/main`
 - Before spawning, check the fleet for an idle enabled worker with a suitable profile and checkout
 - Prefer reusing that worker, especially for follow-ups; give unrelated work a self-contained brief and confirm its checkout is suitable
 - Keep reviews independent of their author; reuse an eligible reviewer before spawning another
 
 ## herd reference
 
-`init [--takeover]`, `status [--all]`, `routing [--check]`, `spawn`, `send`, `send --retry`,
+`init [--takeover]`, `status [--all]`, `routing [--check]`, `spawn`, `send`, `send --note`, `send --retry`,
 `save [-m MESSAGE]`, `wait [--quiet S] [--stuck M]`, `read <name> [--lines N]`,
 `close <name> [--force] [--remove-worktree]`.
 State lives in `~/.local/state/god/<repo>/`: `ledger.json`, `briefs/`, `reports/`, `watch/`, `plan.md`,

@@ -23,7 +23,7 @@ ROUTING = SKILL_DIR / "routing.md"
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "god"
 GITIGNORE = "*.lock\n**/watch/\n"
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-KINDS = ("claude", "pi", "omp", "codex", "hermes")
+KINDS = ("claude", "pi", "omp", "codex", "hermes", "opencode")
 SETTLED = ("idle", "done")
 GONE_CODES = ("agent_not_found", "agent_not_running", "pane_not_found")
 # claude's footer while background shells or monitors still run after the turn ends ("← N agent" is not work)
@@ -561,10 +561,12 @@ def cmd_send(args):
     require_god(root)
     w = worker(root, args.name)
     if args.retry:
-        return retry_send(root, args.name, w)
+        return retry_note(root, args.name, w) if args.note else retry_send(root, args.name, w)
     brief_src = Path(args.brief or "").expanduser()
     if not brief_src.is_file():
         raise Fail(f"brief {brief_src} not found")
+    if args.note:
+        return send_note(root, args.name, w, brief_src, args)
     if w.get("state") == "unconfirmed" and not args.force:
         raise Fail(f"the last send to {args.name} is unconfirmed; herd read it, then send --retry or --force")
     agent = resolve(root, args.name, w)
@@ -577,7 +579,8 @@ def cmd_send(args):
     if status == "blocked":
         raise Fail(f"{args.name} shows a dialog; herd read {args.name} first", EXIT["blocked"])
     if status not in SETTLED:
-        raise Fail(f"{args.name} is {status}; wait for its report first")
+        raise Fail(f"{args.name} is {status}; wait for its report first, or amend its running task with "
+                   f"herd send {args.name} <note-file> --note")
     if agent.get("focused") and not args.force:
         raise Fail(f"the user is looking at {args.name}; ask before sending (--force)", EXIT["human"])
     if not args.read_only:
@@ -593,6 +596,62 @@ def cmd_send(args):
     stop_watchers(root, {args.name})
     stage_send(root, args.name, w, body, args, agent)
     deliver(root, args.name, worker(root, args.name))
+
+
+def send_note(root, name, w, src, args):
+    """amend the task a worker already has, working or settled, without starting a new one"""
+    if not w.get("seq") or not w.get("token"):
+        raise Fail(f"nothing was sent to {name} yet; a note amends the task it is working on")
+    if w.get("state") == "unconfirmed" and not args.force:
+        raise Fail(f"the last send to {name} is unconfirmed; herd read it, then send --retry or --force")
+    agent = resolve(root, name, w)
+    if not agent:
+        raise Fail(f"{name} is not running (herd status)", EXIT["gone"])
+    status = agent["agent_status"]
+    if status == "blocked":
+        raise Fail(f"{name} shows a dialog; herd read {name} first", EXIT["blocked"])
+    if agent.get("focused") and not args.force:
+        raise Fail(f"the user is looking at {name}; ask before sending (--force)", EXIT["human"])
+    k, note = stage_note(root, name, w, src.read_text())
+    deliver_note(root, name, w, k, note)
+
+
+def stage_note(root, name, w, body):
+    """the note keeps the seq, report path and end token, so the armed herd wait still lands that report"""
+    k = 1 + max([int(m.group(1)) for f in (state_dir(root) / "briefs").glob(f"{name}-{w['seq']}-note-*.md")
+                 if (m := re.fullmatch(rf"{name}-{w['seq']}-note-(\d+)\.md", f.name))] or [0])
+    note = state_dir(root) / "briefs" / f"{name}-{w['seq']}-note-{k}.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text(body.rstrip() + "\n")
+    note.chmod(0o444)
+    with Ledger(root) as ledger:
+        entry = ledger.data["workers"][name]
+        entry.setdefault("notes", []).append({"k": k, "path": str(note), "sent": time.time()})
+    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k}")
+    return k, note
+
+
+def deliver_note(root, name, w, k, note, recover_only=False, submit=None):
+    line = (f"Read the note in {note} and apply it to your current task. Your report path stays "
+            f"{w['report']} and its end marker stays as your task says.")
+    report = Path(w["report"])
+    if report.is_file():
+        report.chmod(report.stat().st_mode | 0o200)  # a landed report is read-only, so reopen it
+    session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
+    try:
+        result = (submit or submission.submit)(herdr, session, line, STATE_HOME.parent / "god-relay",
+                                               recover_only=recover_only, agent_kind=w.get("kind"))
+    except (HerdrError, submission.Unconfirmed, OSError) as error:
+        result = {"state": "unconfirmed", "next": str(error)}
+    if result["state"] not in submission.ACCEPTED:
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} unconfirmed")
+        raise Fail(f"note {k} to {name} unconfirmed; {result.get('next')}. Recheck with herd send {name} "
+                   "--note --retry; it will not paste again", EXIT["unconfirmed"])
+    # the worker is amending its report, so a stray-write restore must leave that report alone
+    update(root, name, state="working")
+    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} delivered")
+    out({"name": name, "seq": w["seq"], "note": str(note), "report": w["report"],
+         "delivery": result["state"], "next": f"the armed herd wait {name} still lands this report"})
 
 
 def stage_send(root, name, w, body, args, agent=None):
@@ -624,8 +683,10 @@ def stage_send(root, name, w, body, args, agent=None):
 
 def deliver(root, name, w):
     line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
+    # opencode agents expose no session id to herdr; the pane is the session key
+    session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
     try:
-        result = submission.submit(herdr, w.get("session"), line, STATE_HOME.parent / "god-relay",
+        result = submission.submit(herdr, session, line, STATE_HOME.parent / "god-relay",
                                    recover_only=w.get("state") == "unconfirmed", agent_kind=w.get("kind"))
     except (HerdrError, submission.Unconfirmed, OSError) as error:
         result = {"state": "unconfirmed", "next": str(error)}
@@ -645,6 +706,13 @@ def retry_send(root, name, w):
     if w.get("state") != "unconfirmed":
         raise Fail(f"nothing unconfirmed to retry for {name}")
     deliver(root, name, w)
+
+
+def retry_note(root, name, w):
+    notes = w.get("notes") or []
+    if not notes:
+        raise Fail(f"no note was sent to {name}")
+    deliver_note(root, name, w, notes[-1]["k"], Path(notes[-1]["path"]), recover_only=True)
 
 
 def cmd_relay(args):
@@ -950,9 +1018,18 @@ def cmd_edit_guard(_args):
         hook = json.load(sys.stdin)
     except ValueError:
         return
+    if god_session(hook) is None:
+        return
     tool_input = hook.get("tool_input") or {}
+    command = tool_input.get("command")
+    if isinstance(command, str):
+        reason = command_denial(command)
+        if reason:
+            out({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                        "permissionDecisionReason": reason}})
+        return
     target = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if not target or not STATE_HOME.is_dir() or god_session(hook) is None:
+    if not target or not STATE_HOME.is_dir():
         return
     path = Path(target).expanduser().resolve()
     allowed = path.is_relative_to(STATE_HOME.resolve()) or path.is_relative_to(Path("/tmp").resolve()) or (
@@ -965,10 +1042,82 @@ def cmd_edit_guard(_args):
         f"worker (herd spawn / herd send). Writable: {STATE_HOME}, /tmp and the god skill's .md files."}})
 
 
+DIRECT = {("pane", "run"), ("pane", "send-text"), ("agent", "prompt")}
+SEND_HINT = "use herd send, or herd send --note to amend a running task"
+WATCH_HINT = "herd wait is the only report watcher"
+
+
+def worker_targets():
+    """every pane id and name any god ledger registers as a worker"""
+    panes, names = set(), set()
+    for ledger in STATE_HOME.glob("*/ledger.json"):
+        try:
+            workers = json.loads(ledger.read_text()).get("workers") or {}
+        except (ValueError, OSError):
+            continue
+        for name, w in workers.items():
+            names.add(name)
+            if w.get("pane"):
+                panes.add(str(w["pane"]))
+    return panes, names
+
+
+def split_command(command):
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def direct_calls(command):
+    """(object, verb, target, rest) of every herdr call that types into a pane, nested shells included"""
+    calls = []
+    for m in re.finditer(r"(?:^|[\s;&|()`'\"])(?:[\w.-]*/)*herdr\s", command):
+        words = split_command(command[m.end():])
+        for i in range(min(len(words), 6) - 2):
+            if (words[i], words[i + 1]) in DIRECT:
+                calls.append((words[i], words[i + 1], words[i + 2], words[i + 3:]))
+                break
+    return calls
+
+
+def report_watch(command):
+    """whether the command follows a file in a reports dir, which only herd wait may do"""
+    if "reports" not in command and "inotify" not in command:
+        return False
+    words = split_command(command)
+    if not any(re.search(r"(?:^|/)reports(?:/|$)", w) for w in words):
+        return False
+    for i, word in enumerate(words):
+        if Path(word).name == "inotifywait":
+            return True
+        if Path(word).name != "tail":
+            continue
+        if any(re.match(r"-[^-]*[fF]", flag) or flag in ("--follow", "--retry") for flag in words[i + 1:]
+               if flag.startswith("-")):
+            return True
+    return False
+
+
+def command_denial(command):
+    if not command.strip():
+        return None
+    panes, names = worker_targets()
+    for obj, verb, target, rest in direct_calls(command):
+        if target not in panes and target not in names:
+            continue
+        if verb == "prompt" and rest and re.fullmatch(r"/(?:re)?name\s+\S+", rest[0].strip()):
+            continue
+        return f"{obj} {verb} on {target} bypasses herd: {SEND_HINT}"
+    if report_watch(command):
+        return WATCH_HINT
+    return None
+
+
 def self_test():
     import tempfile
     import io
-    from contextlib import redirect_stderr
+    from contextlib import redirect_stderr, redirect_stdout
 
     failures = 0
 
@@ -999,16 +1148,176 @@ def self_test():
                            text=True, env={**env, "HERD_WORKER": "x"}, cwd=SKILL_DIR)
         check("workers cannot spawn", p.returncode == 1 and "god-only" in p.stderr)
         (Path(tmp) / "god/proj").mkdir(parents=True)
-        (Path(tmp) / "god/proj/ledger.json").write_text(json.dumps({"god": {"session": "s1"}, "workers": {}}))
+        (Path(tmp) / "god/proj/ledger.json").write_text(json.dumps(
+            {"god": {"session": "s1"},
+             "workers": {"impl-x": {"pane": "w1:p1", "kind": "claude", "seq": 1}}}))
 
         def guard(session, path):
             return subprocess.run([sys.executable, __file__, "edit-guard"], capture_output=True, text=True,
                                   env={**env, "XDG_STATE_HOME": tmp, "GOD_ROOT": "/nowhere/proj"},
                                   input=json.dumps({"session_id": session, "tool_input": {"file_path": path}})).stdout
 
+        def guard_cmd(session, command):
+            return subprocess.run([sys.executable, __file__, "edit-guard"], capture_output=True, text=True,
+                                  env={**env, "XDG_STATE_HOME": tmp, "GOD_ROOT": "/nowhere/proj"},
+                                  input=json.dumps({"session_id": session, "tool_input": {"command": command}})).stdout
+
         check("edit guard denies the god project files", '"deny"' in guard("s1", "/etc/hosts"))
         check("edit guard allows the god its state", guard("s1", f"{tmp}/god/proj/plan.md") == "")
         check("edit guard ignores other sessions", guard("s2", "/etc/hosts") == "")
+        check("edit guard denies herdr pane run at a worker pane",
+              "herd send --note" in guard_cmd("s1", 'herdr pane run w1:p1 "also cover the empty list"'))
+        check("edit guard denies a prompt and a send-text by worker name",
+              '"deny"' in guard_cmd("s1", 'herdr agent prompt impl-x "do more"')
+              and '"deny"' in guard_cmd("s1", 'herdr pane send-text impl-x "hi"'))
+        check("edit guard denies a herdr call nested in a shell",
+              '"deny"' in guard_cmd("s1", 'bash -c \'herdr pane run w1:p1 hi\''))
+        check("edit guard allows another session the same pane run",
+              guard_cmd("s2", 'herdr pane run w1:p1 "hi"') == "")
+        check("edit guard allows pane send-keys to a worker",
+              guard_cmd("s1", "herdr pane send-keys w1:p1 enter") == "")
+        check("edit guard allows the spawn rename prompt",
+              guard_cmd("s1", 'herdr agent prompt impl-x "/rename impl-x"') == ""
+              and guard_cmd("s1", 'herdr agent prompt impl-x "/name impl-x"') == "")
+        check("edit guard allows a pane no ledger registers", guard_cmd("s1", 'herdr pane run p9 "hi"') == "")
+        check("edit guard denies tail -F on a report",
+              "herd wait is the only" in guard_cmd("s1", f"tail -n 0 -F {tmp}/god/proj/reports/impl-x-1.md"))
+        check("edit guard denies inotifywait on the reports dir",
+              "herd wait is the only" in guard_cmd("s1", f"inotifywait -m {tmp}/god/proj/reports"))
+        check("edit guard allows tail -F beside a report",
+              guard_cmd("s1", f"tail -F {tmp}/god/proj/plan.md") == "")
+        check("edit guard denies a tail on a relative report path",
+              "herd wait is the only" in guard_cmd("s1", "tail -n 0 -F reports/impl-x-1.md"))
+        check("edit guard denies an absolute herdr path",
+              '"deny"' in guard_cmd("s1", "/usr/bin/herdr pane run w1:p1 hi"))
+
+    # opencode kind: KINDS membership, composer box parsing, sqlite receipt
+    check("opencode joins KINDS", "opencode" in KINDS)
+    box = [
+        "                                                    ┃",
+        '                                                    ┃  Ask anything… "What is the tech stack?"',
+        "                                                    ┃",
+        "                                                    ┃  Build auto · GLM-5.3-Flash Z.AI Coding Plan",
+        "                                                    ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    ]
+    check("opencode empty composer reads as empty", submission.opencode_composer(box) == "")
+    draft = [line.replace("Ask anything… \"What is the tech stack?\"", "fix the flaky test") if "Ask anything" in line else line
+             for line in box]
+    check("opencode draft composer reads the typed line", submission.opencode_composer(draft) == "fix the flaky test")
+    # after a long task the placeholder is gone and only bare bars remain above
+    # the status line - that is still an empty composer, not an unknown one
+    done_box = [
+        "  ┃",
+        "  ┃",
+        "  ┃",
+        "  ┃  Build auto · GLM-5.3-Flash Z.AI Coding Plan",
+        "  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    ]
+    check("opencode bare bars after a task read as empty", submission.opencode_composer(done_box) == "")
+    done_draft = [line.replace("Build auto", "fix the flaky test Build auto") if "Build auto" in line else line
+                  for line in done_box]
+    check("opencode typed text over bare bars reads as a draft",
+          submission.opencode_composer(done_draft) == "fix the flaky test Build auto · GLM-5.3-Flash Z.AI Coding Plan")
+    check("opencode no box at all reads as unknown", submission.opencode_composer(["hello", "world"]) is None)
+    with tempfile.TemporaryDirectory() as odb:
+        import sqlite3
+        os.environ["OPENCODE_DATA_DIR"] = odb
+        db = sqlite3.connect(Path(odb) / "opencode-stable.db")
+        db.executescript(
+            "CREATE TABLE session (id text PRIMARY KEY, project_id text NOT NULL, slug text NOT NULL,"
+            " directory text NOT NULL, title text NOT NULL, version text NOT NULL, time_created integer NOT NULL,"
+            " time_updated integer NOT NULL);"
+            "CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL,"
+            " time_updated integer NOT NULL, data text NOT NULL);"
+            "CREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL,"
+            " time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);")
+        db.execute("INSERT INTO session VALUES ('ses_x', 'p', 's', '/tmp/proj', 't', '1', 1, 2)")
+        db.execute("INSERT INTO message VALUES ('msg_1', 'ses_x', 3, 4, '{\"role\": \"user\", \"agent\": \"build\"}')")
+        db.execute("INSERT INTO part VALUES ('part_1', 'msg_1', 'ses_x', 5, 6,"
+                   " '{\"type\": \"text\", \"text\": \"carry out the brief herd-opencode-7\"}')")
+        db.commit()
+        db.close()
+
+        def fake_call(*args, **kwargs):
+            return {"agents": [{"agent": "opencode", "pane_id": "p1", "cwd": "/tmp/proj",
+                                "agent_status": "idle"}]}
+
+        agent = submission.locate(fake_call, "p1", submission.identity(
+            {"agent": "opencode", "pane_id": "p1", "cwd": "/tmp/proj"}))
+        check("opencode agent is located by pane", agent["pane_id"] == "p1")
+        found = submission.opencode_receipt(agent, "carry out the brief herd-opencode-7")
+        check("opencode receipt finds the literal user text", found is not None and found[0] == "submitted")
+        check("opencode receipt ignores other text",
+              submission.opencode_receipt(agent, "a different message entirely") is None)
+
+        # the identity switch: herdr reports a ses_ id only after the first
+        # prompt creates a session, so the first send is pane-keyed and the
+        # second id-keyed; the pane must pin the worker across both directions
+        pane_era = {"agent": "opencode", "kind": "pane", "value": "p1"}
+        ses_era = {"agent": "opencode", "kind": "id", "value": "ses_w", "pane": "p1"}
+        with_session = {"agent": "opencode", "pane_id": "p1", "cwd": "/tmp/proj", "agent_status": "idle",
+                        "agent_session": {"agent": "opencode", "kind": "id", "value": "ses_w",
+                                          "source": "herdr:opencode"}}
+        second_tui = {"agent": "opencode", "pane_id": "p2", "cwd": "/tmp/proj", "agent_status": "idle"}
+        check("opencode identity takes the ses_ id with the pane as alias",
+              submission.identity(with_session) == ses_era)
+        def switch_call(*args, **kwargs):
+            return {"agents": [with_session, second_tui]}
+
+        check("opencode locate follows the ledger ses_ id after the switch",
+              submission.locate(switch_call, "ses_w", ses_era)["pane_id"] == "p1")
+        check("opencode locate still matches a pane-keyed record after the switch",
+              submission.locate(switch_call, "p1", pane_era)["pane_id"] == "p1")
+        check("opencode locate with no expected kind finds the ses_ id",
+              submission.locate(switch_call, "ses_w")["pane_id"] == "p1")
+        check("opencode locate keeps the second TUI in the same directory apart",
+              submission.locate(switch_call, "p2", submission.identity(second_tui))["pane_id"] == "p2")
+        check("opencode locate pins the pane across a restart that loses the session",
+              submission.locate(fake_call, "ses_w", ses_era)["pane_id"] == "p1")
+        try:
+            submission.locate(switch_call, "ses_other", ses_era)
+            check("opencode locate refuses a session that matches no worker", False)
+        except submission.Unconfirmed:
+            check("opencode locate refuses a session that matches no worker", True)
+
+        # two TUIs in one directory: the target line sits in the OLDER session
+        # (the real failure: a second worker spawned a minute later became the
+        # newest-session hit and the receipt missed the worker's message)
+        with tempfile.TemporaryDirectory() as odb2:
+            os.environ["OPENCODE_DATA_DIR"] = odb2
+            db = sqlite3.connect(Path(odb2) / "opencode.db")
+            db.executescript(
+                "CREATE TABLE session_v2 (id text PRIMARY KEY, directory text NOT NULL,"
+                " title text NOT NULL, time_created integer NOT NULL);"
+                "CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL,"
+                " type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL,"
+                " time_updated integer NOT NULL, data text NOT NULL);")
+            db.execute("INSERT INTO session_v2 VALUES ('ses_old', '/tmp/proj', 'worker brief task', 100)")
+            db.execute("INSERT INTO session_v2 VALUES ('ses_new', '/tmp/proj', 'reviewer brief task', 200)")
+            # the live row shape: session_message.data with a trailing space on the pasted text
+            db.execute("INSERT INTO session_message VALUES ('m_old_u', 'ses_old', 'user', 4, 101, 102,"
+                       " '{\"time\": {\"created\": 101}, \"text\": \"Read and carry out the task in"
+                       " /home/god/briefs/worker-1.md. Its Report section says how to finish. \","
+                       " \"files\": [], \"agents\": []}')")
+            db.execute("INSERT INTO session_message VALUES ('m_new_u', 'ses_new', 'user', 4, 201, 202,"
+                       " '{\"time\": {\"created\": 201}, \"text\": \"Read and carry out the task in"
+                       " /home/god/briefs/reviewer-1.md. Its Report section says how to finish. \","
+                       " \"files\": [], \"agents\": []}')")
+            db.commit()
+            db.close()
+            agent2 = {"agent": "opencode", "pane_id": "p1", "cwd": "/tmp/proj", "agent_status": "working"}
+            hit = submission.opencode_receipt(agent2,
+                                              "Read and carry out the task in /home/god/briefs/worker-1.md."
+                                              " Its Report section says how to finish.")
+            check("opencode receipt finds the line in an older session of a shared directory",
+                  hit is not None and hit[0] == "submitted")
+            miss = submission.opencode_receipt(agent2,
+                                               "Read and carry out the task in /home/god/briefs/missing-1.md."
+                                               " Its Report section says how to finish.")
+            check("opencode receipt misses a line no shared-directory session carries", miss is None)
+            os.environ.pop("OPENCODE_DATA_DIR", None)
+
+        os.environ.pop("OPENCODE_DATA_DIR", None)
 
     global STATE_HOME
     prev = (STATE_HOME, os.environ.get("GOD_ROOT"), os.environ.get("HERDR_PANE_ID"),
@@ -1103,6 +1412,117 @@ def self_test():
                   == "clobbered by seq 8\n"
                   and "wrote outside its own report" in err.getvalue())
 
+            # a note amends the task in place: no new seq, the same report path and end token,
+            # and the armed wait keeps its lock
+            with Ledger(root) as ledger:
+                ledger.data["workers"]["re-note"] = {
+                    "kind": "claude", "pane": "w1:p1", "seq": 2, "token": "REPORT-END-abc123",
+                    "state": "done", "session": "s-note", "report": str(sd / "reports/re-note-2.md"),
+                    "brief": str(sd / "briefs/re-note-2.md")}
+                ledger.data["workers"]["re-busy"] = {
+                    "kind": "claude", "pane": "w2:p2", "seq": 1, "token": "REPORT-END-def456",
+                    "state": "working", "session": "s-busy", "report": str(sd / "reports/re-busy-1.md"),
+                    "brief": str(sd / "briefs/re-busy-1.md")}
+            (sd / "reports/re-note-2.md").write_text("Status: partial\n")
+            (sd / "reports/re-note-2.md").chmod(0o444)
+            auto_commit(root, "proj: send re-note seq 2")
+
+            note_args = argparse.Namespace(force=False, read_only=False, allow_commit=False)
+            note_src = Path(tmp) / "draft-note.md"
+            note_src.write_text("Also cover the empty list case\n")
+            watchlock = sd / "watch/re-note.lock"
+            watchlock.parent.mkdir(parents=True, exist_ok=True)
+            cat = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+            held = open(watchlock, "a+")
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            held.truncate(0)
+            held.write(str(cat.pid))
+            held.flush()
+            saved_resolve, saved_submit = resolve, submission.submit
+            delivered = {}
+
+            def note_submit(_call, session, text, _directory, recover_only=False, agent_kind=None):
+                delivered.update(session=session, text=text)
+                return {"state": "submitted", "evidence": "test"}
+
+            def refuse_submit(*_args, **_kwargs):
+                return {"state": "unconfirmed", "next": "a draft sits in the composer"}
+
+            def fake_resolve(_root, _name, w):
+                return {"agent_status": "done", "focused": False, "pane_id": w["pane"]}
+
+            globals()["resolve"] = fake_resolve
+            submission.submit = note_submit
+            try:
+                before = read_ledger(root)["workers"]["re-note"]
+
+                def note_refusal(status, focused):
+                    globals()["resolve"] = lambda _root, _name, w: {"agent_status": status, "focused": focused,
+                                                                   "pane_id": w["pane"]}
+                    try:
+                        with redirect_stdout(io.StringIO()):
+                            send_note(root, "re-note", before, note_src, note_args)
+                        return None
+                    except Fail as error:
+                        return error.code
+
+                check("a note refuses a blocked worker", note_refusal("blocked", False) == EXIT["blocked"])
+                check("a note refuses a focused worker without --force", note_refusal("done", True) == EXIT["human"])
+                globals()["resolve"] = fake_resolve
+                with redirect_stdout(io.StringIO()):
+                    send_note(root, "re-note", before, note_src, note_args)
+                after = read_ledger(root)["workers"]["re-note"]
+                notes = after.get("notes") or [{}]
+                note = Path(notes[0].get("path") or Path(tmp) / "missing")
+                check("a note keeps the seq, report path and end token",
+                      (after["seq"], after["report"], after["token"])
+                      == (before["seq"], before["report"], before["token"]))
+                check("a note is a read-only numbered copy beside the brief",
+                      note.name == "re-note-2-note-1.md"
+                      and note.read_text() == "Also cover the empty list case\n"
+                      and not note.stat().st_mode & 0o222)
+                check("a note is recorded in the ledger", [n.get("k") for n in notes] == [1])
+                check("a note does not stop the armed wait", cat.poll() is None)
+                check("a note delivers the note path and the report path",
+                      str(note) in delivered["text"] and after["report"] in delivered["text"])
+                check("a note reopens the landed report for the amendment",
+                      (sd / "reports/re-note-2.md").stat().st_mode & 0o200)
+                check("a note leaves the worker matching its report", after["state"] == "working")
+                check("a note commits like a send",
+                      "proj: send re-note seq 2 note 1" in commits()
+                      and "proj: send re-note seq 2 note 1 delivered" in commits() and clean())
+                submission.submit = refuse_submit
+                try:
+                    with redirect_stdout(io.StringIO()):
+                        send_note(root, "re-note", after, note_src, note_args)
+                    code = None
+                except Fail as error:
+                    code = error.code
+                check("an unconfirmed note exits 75 and stays recorded for --retry",
+                      code == EXIT["unconfirmed"]
+                      and [n.get("k") for n in read_ledger(root)["workers"]["re-note"].get("notes") or []]
+                      == [1, 2])
+            finally:
+                globals()["resolve"] = saved_resolve
+                submission.submit = saved_submit
+                fcntl.flock(held, fcntl.LOCK_UN)
+                held.close()
+                cat.stdin.close()
+                cat.wait()
+
+            saved_resolve = resolve
+            globals()["resolve"] = lambda _root, _name, w: {"agent_status": "working", "focused": False,
+                                                           "pane_id": w["pane"]}
+            try:
+                cmd_send(argparse.Namespace(name="re-busy", brief=str(note_src), note=False, retry=False,
+                                            read_only=False, allow_commit=False, force=False))
+                busy = ""
+            except Fail as error:
+                busy = str(error)
+            finally:
+                globals()["resolve"] = saved_resolve
+            check("a plain send to a working worker names --note", "--note" in busy and "working" in busy)
+
             (STATE_HOME / ".git" / "index.lock").write_text("")
             err = io.StringIO()
             with redirect_stderr(err):
@@ -1174,9 +1594,11 @@ def main():
     p.add_argument("--over-limit", action="store_true", help="only after the user said yes")
     p.add_argument("--timeout", type=int, default=120, help="agent startup timeout, seconds")
     p.set_defaults(fn=cmd_spawn)
-    p = sub.add_parser("send", help="hand a brief file to an idle worker")
+    p = sub.add_parser("send", help="hand a brief file to an idle worker, or amend a running task with --note")
     p.add_argument("name")
     p.add_argument("brief", nargs="?")
+    p.add_argument("--note", action="store_true",
+                   help="amend the task the worker has: same seq, report path and end token")
     p.add_argument("--read-only", action="store_true")
     p.add_argument("--allow-commit", action="store_true", help="hunt-re, or when the user asked")
     p.add_argument("--retry", action="store_true", help="check or recover an unconfirmed delivery without pasting again")

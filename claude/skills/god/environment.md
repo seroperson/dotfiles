@@ -7,6 +7,8 @@ depends on it.
 - WSL2 on Windows (Arch Linux distro), zsh. Windows drives at `/mnt/c`, `/mnt/d`; clipboard is
   `/mnt/c/Windows/System32/clip.exe`. Windows-side tools (Ghidra for hunt-re) are reached over bridges,
   never launched from WSL by a worker
+- The WSL disk is a sparse file on D (`D:\WSL`), so `/` and D share free space, and a deletion on `/`
+  shows on D only after `sudo -n fstrim -v /` (passwordless; it returned 8 GB at once on 2026-11-12)
 - The whole user environment is a home-manager flake at `~/.dotfiles` (see the dotfiles project card).
   `~/.local/share/bin` wraps `claude` and `pi` and sits ahead of `~/.nix-profile/bin` in PATH
 - Toolchain on PATH: git, jj, just, gh, glab (GitLab remotes), docker, bun, node, python3, java, sbt, rtk

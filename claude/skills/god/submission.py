@@ -19,22 +19,63 @@ class Unconfirmed(Exception):
 
 
 def identity(agent):
+    if agent.get("agent") == "opencode":
+        ref = agent.get("agent_session") or {}
+        if ref.get("value"):
+            # herdr reports the ses_ id only after the first prompt creates a
+            # session; the pane pins the worker across that switch and restarts
+            return {"agent": "opencode", "kind": "id", "value": ref["value"],
+                    "pane": agent.get("pane_id")}
+        return {"agent": "opencode", "kind": "pane", "value": agent.get("pane_id")}
     ref = agent.get("agent_session") or {}
     return {key: ref.get(key) for key in ("agent", "kind", "value")}
 
 
 def locate(call, session, expected=None, agent_kind=None):
-    matches = [a for a in call("agent", "list", timeout=5)["agents"]
+    agents = call("agent", "list", timeout=5)["agents"]
+    matches = [a for a in agents
                if identity(a)["value"] == session and (expected is None or identity(a) == expected)
                and (agent_kind is None or identity(a)["agent"] == agent_kind)]
+    if not matches and agent_kind in (None, "opencode") and (expected or {}).get("agent") == "opencode":
+        # an opencode worker's key flips from pane to ses_ id once the TUI has a
+        # session (and back when a restart loses it); the pane pins the worker
+        # across the switch and stays unique per TUI. A live session id must
+        # agree with the caller's key, else it names another worker generation
+        panes = {x for x in (session, (expected or {}).get("pane"), (expected or {}).get("value")) if x}
+        for a in agents:
+            if a.get("agent") != "opencode" or a.get("pane_id") not in panes:
+                continue
+            live = (a.get("agent_session") or {}).get("value")
+            if live and (live != session and session != a.get("pane_id")
+                         and (live != (expected or {}).get("value")
+                              or session != (expected or {}).get("value"))):
+                continue
+            matches.append(a)
     if len(matches) != 1:
         raise Unconfirmed(f"session {session} has {len(matches)} live matches; inspect a fresh herdr api snapshot")
     return matches[0]
 
 
+def opencode_composer(lines):
+    """draft text from an opencode TUI screen: the input box is the block of
+    lines starting with the heavy bar; the placeholder, the model/status line
+    and bare bars left after a finished task all mean an empty composer; None
+    means there is no opencode box on screen at all"""
+    box = [line.lstrip().lstrip("┃").strip() for line in lines
+           if line.lstrip().startswith("┃")]
+    if not box:
+        return None
+    content = [line for line in box
+               if line.strip() and not re.search(r"Ask anything", line)
+               and not re.match(r"^[A-Za-z]+ auto\b", line)]
+    return " ".join(content) if content else ""
+
+
 def composer(call, agent):
     text = call("agent", "read", agent["pane_id"], "--source", "visible", "--lines", "80", parse=False, timeout=5)
     lines = text.splitlines()
+    if agent.get("agent") == "opencode":
+        return opencode_composer(lines)
     indexes = [i for i, line in enumerate(lines) if re.match(r"^\s*[›❯](?: |$)", line)]
     if not indexes:
         return None
@@ -58,6 +99,10 @@ def codex_home():
     return Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).resolve()
 
 
+def opencode_home():
+    return Path(os.environ.get("OPENCODE_DATA_DIR", str(Path.home() / ".local/share/opencode"))).resolve()
+
+
 def query(path, sql, params):
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
@@ -70,6 +115,8 @@ def transcript(agent):
     ref = identity(agent)
     if ref["kind"] == "path":
         return Path(ref["value"])
+    if ref["agent"] == "opencode":
+        return None
     if ref["agent"] == "codex":
         rows = query(codex_home() / "state_5.sqlite", "SELECT rollout_path FROM threads WHERE id = ?", (ref["value"],))
         return Path(rows[0][0]) if rows else None
@@ -79,8 +126,9 @@ def transcript(agent):
 
 
 def contains_text(value, text):
+    # TUIs trim or pad pasted lines with whitespace, so containment beats equality
     if isinstance(value, str):
-        return value == text
+        return text in value
     if isinstance(value, list):
         return any(contains_text(part, text) for part in value)
     if isinstance(value, dict):
@@ -93,8 +141,52 @@ def queue(session):
     return dict(rows)
 
 
+def opencode_receipt(agent, text):
+    """scan the opencode sqlite stores for a user message carrying the text;
+    sessions live in session_v2 (2.x) or session (legacy) keyed by the pane's
+    cwd, and message rows carry JSON payloads in message/part/session_message.
+    Several TUIs can share one directory, so every session for the cwd is
+    scanned, newest first"""
+    cwd = (agent.get("cwd") or "").rstrip("/")
+    for db in (opencode_home() / "opencode.db", opencode_home() / "opencode-stable.db"):
+        candidates = []
+        if cwd:
+            for table in ("session_v2", "session"):
+                rows = query(db, f"SELECT id FROM {table} WHERE directory = ? ORDER BY time_created DESC LIMIT 10", (cwd,))
+                if rows:
+                    candidates = [r[0] for r in rows]
+                    break
+        if not candidates:
+            for table in ("session_v2", "session"):
+                candidates = [r[0] for r in query(db, f"SELECT id FROM {table} ORDER BY time_created DESC LIMIT 5", ())]
+                if candidates:
+                    break
+        for sid in candidates:
+            for table in ("session_message", "part", "session_part", "message"):
+                sql = (f"SELECT data FROM {table} WHERE session_id = ? ORDER BY time_created DESC LIMIT 50"
+                       if table != "part" else
+                       "SELECT p.data FROM part p JOIN message m ON p.message_id = m.id "
+                       "WHERE m.session_id = ? ORDER BY p.time_created DESC LIMIT 50")
+                for (raw,) in query(db, sql, (sid,)):
+                    payload = _json_or_none(raw)
+                    if payload is not None and contains_text(payload, text):
+                        return "submitted", f"OpenCode {table} receipt in {db.name}"
+    return None
+
+
+def _json_or_none(raw):
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
 def receipt(call, record, text):
     agent = locate(call, record["identity"]["value"], record["identity"])
+    if record["identity"]["agent"] == "opencode":
+        found = opencode_receipt(agent, text)
+        if found:
+            return found
     record["pane"] = agent["pane_id"]
     path = transcript(agent)
     if path and path.is_file():
@@ -151,7 +243,8 @@ def wait_receipt(call, record, text):
         fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         agent = locate(call, record["identity"]["value"], record["identity"])
         path = transcript(agent)
-        paths = [codex_home()] if agent.get("agent") == "codex" else []
+        paths = [codex_home()] if agent.get("agent") == "codex" else (
+            [opencode_home()] if agent.get("agent") == "opencode" else [])
         if path:
             paths.append(path.parent)
         watching = False

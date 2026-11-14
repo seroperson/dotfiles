@@ -57,7 +57,7 @@
     ],
     "defaultMode": "bypassPermissions"
   },
-  "model": "haiku",
+  "model": "opus",
   "hooks": {
     "PreToolUse": [
       {
@@ -87,6 +87,16 @@
           {
             "type": "command",
             "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd edit-guard || true",
+            "timeout": 10
           }
         ]
       },
