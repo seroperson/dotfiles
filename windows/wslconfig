@@ -1,5 +1,5 @@
 [wsl2]
-memory=28GB
+memory=40GB
 processors=10
 swap=16GB
 # a fixed path instead of a per-boot %TEMP% folder, whose swap.vhdx is left behind on C: after every crash
