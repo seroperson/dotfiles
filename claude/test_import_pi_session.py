@@ -165,5 +165,105 @@ class AliasTests(ImportFixture, unittest.TestCase):
                 self.assertEqual(result.stdout, "")
 
 
+def pi_session(home, kind="pi"):
+    source = home / f".{kind}/agent/sessions/project/2026-11-01_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    records = [{"type": "session", "id": "session"},
+               {"type": "message", "id": "user", "parentId": None, "timestamp": "2026-11-01T12:00:05Z", "message": {"role": "user", "content": [{"type": "text", "text": "Old request\nsecond line"}]}},
+               {"type": "message", "id": "assistant", "parentId": "user", "timestamp": "2026-11-01T12:00:05Z", "message": {"role": "assistant", "model": "example", "content": [{"type": "text", "text": "Old answer"}, {"type": "text", "text": "More"}]}}]
+    source.write_text("".join(json.dumps(record) + "\n" for record in records))
+    return source
+
+
+class OpenCodeImportTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="occr-test-")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+
+    def export(self, *args):
+        result = subprocess.run(["python3", str(IMPORTER), "--to", "opencode", *args], cwd=self.home, env={**os.environ, "HOME": str(self.home)}, capture_output=True, text=True, timeout=5)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return json.loads(result.stdout)
+
+    def test_dialogue_becomes_an_opencode_session_in_order(self):
+        session = self.export(str(pi_session(self.home)))
+        messages = session["messages"]
+        self.assertEqual([m["type"] for m in messages], ["user", "user", "assistant", "assistant"])
+        self.assertIn("Imported from pi session:", messages[0]["text"])
+        self.assertEqual(messages[3]["content"], [{"type": "text", "text": "More"}])
+        self.assertEqual(messages[2]["model"], {"id": "example", "providerID": "pi"})
+        ids, times = [m["id"] for m in messages], [m["time"]["created"] for m in messages]
+        self.assertEqual(ids, sorted(ids))
+        self.assertEqual(times, sorted(set(times)))
+        self.assertEqual(times[0], 1793534405000)
+        info = session["info"]
+        self.assertRegex(info["id"], r"^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$")
+        self.assertEqual((info["title"], info["location"], "model" in info), ("pi: Old request", {"directory": str(self.home)}, False))
+
+    def test_model_pins_the_session_and_errors_name_occr(self):
+        self.assertEqual(self.export("--model", "opencode/free-model", str(pi_session(self.home, "omp")))["info"]["model"], {"id": "free-model", "providerID": "opencode"})
+        result = subprocess.run(["python3", str(IMPORTER), "--to", "opencode", "missing"], env={**os.environ, "HOME": str(self.home)}, capture_output=True, text=True, timeout=5)
+        self.assertEqual((result.returncode, result.stderr.strip()), (1, "occr: no pi session matches missing"))
+
+
+class OccrTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="occr-test-")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude/import-pi-session.py").symlink_to(IMPORTER)
+        text = (ROOT / "zsh/alias.zsh").read_text()
+        zen = next(line for line in text.splitlines() if line.startswith("typeset -g _opencode_zen_model="))
+        functions = [zen]
+        for name in ("_session_resolve", "occr"):
+            start = text.index(name + "() {")
+            functions.append(text[start:text.index("\n}", start) + 2])
+        stub = """opencode() {
+\tprint -r -- "$*" >> $OCCR_LOG
+\tcase $1 in
+\tsession) [[ $2 == list ]] && print '[{"id":"ses_last"}]' || { cat > $OCCR_IMPORT; print "Imported session: ses_imported" } ;;
+\tesac
+}
+"""
+        self.script = self.home / "occr-test.zsh"
+        self.script.write_text("\n".join(functions) + "\n" + stub + 'occr "$@"\n')
+        self.log, self.imported = self.home / "calls", self.home / "import.json"
+        self.env = {**os.environ, "HOME": str(self.home), "OCCR_LOG": str(self.log), "OCCR_IMPORT": str(self.imported)}
+
+    def invoke(self, *args, code=0):
+        result = subprocess.run(["zsh", "-f", str(self.script), *args], cwd=self.home, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, code, result.stderr)
+        return self.log.read_text().splitlines() if self.log.exists() else [], result.stderr
+
+    def test_pi_and_omp_sessions_import_and_continue(self):
+        pi_session(self.home)
+        calls, _ = self.invoke("aaaaaaaa", "go", "on")
+        self.assertEqual(calls, ["session import --standalone /dev/stdin", "--session ses_imported --prompt go on"])
+        self.assertNotIn("model", json.loads(self.imported.read_text())["info"])
+        self.log.unlink()
+        calls, _ = self.invoke("--zen", str(pi_session(self.home, "omp")))
+        self.assertEqual(calls[-1], "--session ses_imported")
+        self.assertEqual(json.loads(self.imported.read_text())["info"]["model"], {"id": "glm-5.3-flash-free", "providerID": "opencode"})
+
+    def test_zen_pins_existing_sessions_and_the_last_one(self):
+        body = '{"model":{"providerID":"opencode","id":"glm-5.3-flash-free"}}'
+        calls, _ = self.invoke("--zen", "ses_abc")
+        self.assertEqual(calls, [f"api --standalone POST /api/session/ses_abc/model -d {body}", "--session ses_abc"])
+        self.log.unlink()
+        calls, _ = self.invoke("--zen")
+        self.assertEqual(calls, ["session list --standalone --format json -n 1", f"api --standalone POST /api/session/ses_last/model -d {body}", "--session ses_last"])
+
+    def test_plain_continue_and_unsupported_sources(self):
+        self.assertEqual(self.invoke()[0], ["--continue"])
+        claude = self.home / ".claude/projects/p/bbbbbbbb-0000-0000-0000-000000000000.jsonl"
+        claude.parent.mkdir(parents=True)
+        claude.write_text("{}\n")
+        self.log.unlink()
+        calls, stderr = self.invoke("bbbbbbbb", code=1)
+        self.assertEqual((calls, stderr.strip()), ([], "occr: only OpenCode, pi and omp sessions continue in OpenCode"))
+
+
 if __name__ == "__main__":
     unittest.main()

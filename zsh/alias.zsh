@@ -325,8 +325,9 @@ ocgo() {
 }
 
 # Zen's free models answer only OpenCode's own client, which is why they live here and not in pi or omp
+typeset -g _opencode_zen_model=glm-5.3-flash-free
 oczen() {
-    local model=glm-5.3-flash-free
+    local model=$_opencode_zen_model
     if [[ -n $1 && $1 != -* ]]; then
         model=$1
         shift
@@ -504,17 +505,38 @@ codexcr() {
 	fi
 }
 
-# OpenCode keeps sessions in sqlite, out of _session_resolve's reach, and --session creates any id it does not know
+# OpenCode keeps sessions in sqlite, so a pi or omp session imports as a new one, dialogue only like claudecr
 occr() {
 	emulate -L zsh
-	if (( $# == 0 )); then
+	local zen
+	if [[ ${1:-} == --zen ]]; then
+		zen=$_opencode_zen_model
+		shift
+	elif (( $# == 0 )); then
 		opencode --continue
 		return
 	fi
-	[[ $1 == ses_* ]] || { print -u2 "occr: OpenCode session ids only (ses_...)"; return 1 }
+	local id=${1:-}
+	if [[ -z $id ]]; then
+		id=$(opencode session list --standalone --format json -n 1 | jq -r '.[0].id // empty')
+		[[ -n $id ]] || { print -u2 "occr: no OpenCode session to continue here"; return 1 }
+	fi
+	if [[ $id == ses_* ]]; then
+		# a model pinned on the session outranks the configured default, so --zen pins Zen there
+		if [[ -n $zen ]]; then
+			opencode api --standalone POST "/api/session/$id/model" -d "{\"model\":{\"providerID\":\"opencode\",\"id\":\"$zen\"}}" >/dev/null || return
+		fi
+	else
+		local resolved session
+		resolved=$(_session_resolve "$id") || return
+		[[ $resolved == (pi|omp):* ]] || { print -u2 "occr: only OpenCode, pi and omp sessions continue in OpenCode"; return 1 }
+		session=$(python3 "$HOME/.claude/import-pi-session.py" --to opencode ${zen:+--model=opencode/$zen} "${resolved#*:}") || return
+		id=$(print -r -- "$session" | opencode session import --standalone /dev/stdin) || return
+		id=${id##* }
+	fi
 	local -a initial
 	(( $# > 1 )) && initial=(--prompt "${*:2}")
-	opencode --session "$1" "${initial[@]}"
+	opencode --session "$id" "${initial[@]}"
 }
 
 # Browser MCPs (chrome-devtools, vibe-annotations) are opt-in: they cost

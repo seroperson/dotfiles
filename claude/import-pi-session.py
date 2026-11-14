@@ -2,6 +2,8 @@ import argparse
 import json
 import os
 import re
+import secrets
+import string
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -11,10 +13,12 @@ PI_SESSIONS = Path.home() / ".pi" / "agent" / "sessions"
 OMP_SESSIONS = Path.home() / ".omp" / "agent" / "sessions"
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 TRUNCATE = 4000
+BASE62 = string.digits + string.ascii_letters
+PROG = "claudecr"
 
 
 def fail(message):
-    sys.exit(f"claudecr: {message}")
+    sys.exit(f"{PROG}: {message}")
 
 
 def resolve(source):
@@ -151,44 +155,7 @@ def parse(branch, strict):
     return turns, stats
 
 
-def main():
-    parser = argparse.ArgumentParser(prog="claudecr")
-    parser.add_argument("session", help="pi/omp session id or pi/omp/Codex .jsonl path")
-    parser.add_argument("--mode", choices=["compact", "strict"], default="compact")
-    parser.add_argument("--turns", type=int, default=60)
-    args = parser.parse_args()
-
-    source = resolve(args.session)
-    source_kind = "pi"
-    with source.open() as stream:
-        for line in stream:
-            try:
-                first = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            source_kind = "codex" if first.get("type") == "session_meta" else "pi"
-            break
-    if source_kind == "codex":
-        turns, stats, summary = parse_codex(source, args.mode == "strict")
-    else:
-        branch, summary = active_path(source)
-        turns, stats = parse(branch, args.mode == "strict")
-    if not turns and not summary:
-        fail(f"no importable turns in {source}")
-    selected = turns[-min(max(args.turns, 1), 400) :]
-
-    header = [
-        f"Imported from {source_kind} session: {source}",
-        f"Import mode: {args.mode}",
-        f"Imported turns: {len(selected)} (total parsed: {len(turns)})",
-        f"Observed tool activity in source: {stats['toolCall']} toolCall, {stats['toolResult']} toolResult",
-    ]
-    if summary:
-        header += ["", f"Summary of the earlier conversation ({source_kind} compaction):", summary]
-    header += ["", "Continue from this context and ask clarifying questions only if needed."]
-    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    selected.insert(0, {"role": "user", "text": "\n".join(header), "timestamp": now, "model": None})
-
+def write_claude(selected):
     cwd = os.getcwd()
     session_id = str(uuid.uuid4())
     project = CLAUDE_PROJECTS / re.sub(r"[^a-zA-Z0-9]", "-", cwd)
@@ -224,6 +191,101 @@ def main():
             out.write(json.dumps(record) + "\n")
             parent = record["uuid"]
     print(session_id)
+
+
+def epoch_ms(stamp):
+    try:
+        return int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() * 1000)
+    except (AttributeError, ValueError):
+        return 0
+
+
+def opencode_id(prefix, ms, counter, descending=False):
+    # OpenCode's own ids lead with the time, ascending for messages and inverted for sessions so they list newest first
+    value = ms * 0x1000 + counter
+    if descending:
+        value = ~value
+    return f"{prefix}_{value & 0xFFFFFFFFFFFF:012x}" + "".join(secrets.choice(BASE62) for _ in range(14))
+
+
+def opencode_session(selected, source_kind, model):
+    messages, last = [], 0
+    for counter, turn in enumerate(selected, 1):
+        ms = last = max(epoch_ms(turn["timestamp"]), last + 1)
+        message = {"id": opencode_id("msg", ms, counter), "time": {"created": ms}, "type": turn["role"]}
+        if turn["role"] == "user":
+            message["text"] = turn["text"]
+        else:
+            message["time"]["completed"] = ms
+            message.update(agent="build", model={"id": turn["model"] or source_kind, "providerID": source_kind}, content=[{"type": "text", "text": turn["text"]}], finish="stop")
+        messages.append(message)
+    first = messages[0]["time"]["created"]
+    opener = next((turn["text"] for turn in selected[1:] if turn["role"] == "user"), source_kind)
+    info = {
+        "id": opencode_id("ses", first, 0, descending=True),
+        # the server derives the real project from location
+        "projectID": "global",
+        "cost": 0,
+        "tokens": {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+        "time": {"created": first, "updated": last},
+        "title": f"{source_kind}: {opener.splitlines()[0][:60]}",
+        "location": {"directory": os.getcwd()},
+    }
+    if model:
+        provider, _, model_id = model.partition("/")
+        info["model"] = {"id": model_id, "providerID": provider}
+    return {"info": info, "messages": messages}
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="claudecr")
+    parser.add_argument("session", help="pi/omp session id or pi/omp/Codex .jsonl path")
+    parser.add_argument("--mode", choices=["compact", "strict"], default="compact")
+    parser.add_argument("--turns", type=int, default=60)
+    parser.add_argument("--to", choices=["claude", "opencode"], default="claude")
+    parser.add_argument("--model", help="provider/model an OpenCode import continues on, its configured default otherwise")
+    args = parser.parse_args()
+    if args.to == "opencode":
+        global PROG
+        PROG = "occr"
+
+    source = resolve(args.session)
+    source_kind = "pi"
+    with source.open() as stream:
+        for line in stream:
+            try:
+                first = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            source_kind = "codex" if first.get("type") == "session_meta" else "pi"
+            break
+    if source_kind == "codex":
+        turns, stats, summary = parse_codex(source, args.mode == "strict")
+    else:
+        branch, summary = active_path(source)
+        turns, stats = parse(branch, args.mode == "strict")
+    if not turns and not summary:
+        fail(f"no importable turns in {source}")
+    selected = turns[-min(max(args.turns, 1), 400) :]
+
+    header = [
+        f"Imported from {source_kind} session: {source}",
+        f"Import mode: {args.mode}",
+        f"Imported turns: {len(selected)} (total parsed: {len(turns)})",
+        f"Observed tool activity in source: {stats['toolCall']} toolCall, {stats['toolResult']} toolResult",
+    ]
+    if summary:
+        header += ["", f"Summary of the earlier conversation ({source_kind} compaction):", summary]
+    header += ["", "Continue from this context and ask clarifying questions only if needed."]
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    # OpenCode orders by the time-led ids, so its header takes the first turn's time
+    stamp = selected[0]["timestamp"] if args.to == "opencode" and selected else now
+    selected.insert(0, {"role": "user", "text": "\n".join(header), "timestamp": stamp, "model": None})
+
+    if args.to == "opencode":
+        print(json.dumps(opencode_session(selected, source_kind, args.model)))
+    else:
+        write_claude(selected)
 
 
 if __name__ == "__main__":
