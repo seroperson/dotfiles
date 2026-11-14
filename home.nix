@@ -16,25 +16,13 @@ let
   inherit (import ./nix/utils.nix { inherit config useSymlinks dotfilesDirectory; sourceDirectory = ./.; })
     fileReference;
 
-  # usagebar fork: upstream herdr-agent-usage plus a z.ai coding-plan
-  # collector (herdr/patches/usagebar--zai-coding-plan.patch), so the Agent
-  # Usage panel renders the credit-quota windows of z.ai plans (fetched with ZAI_API_KEY)
-  # instead of a pay-as-you-go block. Pinned to the rev the installed plugin
-  # tracks; bump rev + patch together when upstream moves
+  # herdr runs the usagebar plugin from this fork checkout, and the binary builds from its committed main
+  usagebarForkDir = "${homeDirectory}/Development/open-source/herdr-agent-usage";
+  usagebarForkSrc = builtins.fetchGit { url = usagebarForkDir; ref = "main"; };
   usagebarFork = pkgs.buildGoModule {
     pname = "usagebar";
-    version = "0.5.24+zai.2.codex.1.go.1";
-    src = pkgs.fetchFromGitHub {
-      owner = "senna-lang";
-      repo = "herdr-agent-usage";
-      rev = "v0.5.24";
-      hash = "sha256-vlVYd7LnFIjekTjJp9I/4Inoo9Jxz4nlfJCN5+kDomU=";
-    };
-    patches = [
-      ./herdr/patches/usagebar--zai-coding-plan.patch
-      ./herdr/patches/usagebar--codex-app-server.patch
-      ./herdr/patches/usagebar--opencode-go-api-key.patch
-    ];
+    version = "0.5.24+fork.${usagebarForkSrc.shortRev}";
+    src = usagebarForkSrc;
     vendorHash = "sha256-hbuaZ7QTyOb4OwBR9ZsSpzRLHGgC+0ooQ58Tc+bb62Y=";
     subPackages = [ "cmd/usagebar" ];
     env.CGO_ENABLED = "0";
@@ -76,7 +64,9 @@ in
   warnings = pkgs.lib.optional (dotfilesDirectory != "" && !(builtins ? currentSystem))
     "pure evaluation skips private/ - pass --impure if it exists"
   ++ pkgs.lib.optional (pkgs.stdenv.isLinux && builtins ? currentSystem && !builtins.pathExists videoModule)
-    "no video toolkit at ${videoModule} - claude --video and the video-* tools are gone";
+    "no video toolkit at ${videoModule} - claude --video and the video-* tools are gone"
+  ++ pkgs.lib.optional (builtins ? currentSystem && !builtins.pathExists usagebarForkDir)
+    "no usagebar fork at ${usagebarForkDir} - clone it there for the herdr Agent Usage plugin";
 
   home = {
     inherit homeDirectory username;
@@ -501,36 +491,6 @@ in
       source = fileReference ./herdr/agent-mark;
       recursive = true;
     };
-    # local usagebar fork (see usagebarFork above): manifest + wrapper scripts,
-    # registered by linkHerdrUsagebar; bin/usagebar is the nix-built binary
-    # linked by the same activation, so no gitignored artifact lives here
-    "herdr/usagebar/herdr-plugin.toml" = {
-      source = fileReference ./herdr/usagebar/herdr-plugin.toml;
-    };
-    "herdr/usagebar/bin/open-limits-pane.sh" = {
-      source = fileReference ./herdr/usagebar/bin/open-limits-pane.sh;
-    };
-    "herdr/usagebar/bin/run-limits-pane.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-limits-pane.sh;
-    };
-    "herdr/usagebar/bin/run-notify.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-notify.sh;
-    };
-    "herdr/usagebar/bin/run-setup.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-setup.sh;
-    };
-    "herdr/usagebar/bin/run-status.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-status.sh;
-    };
-    "herdr/usagebar/bin/run-statusline.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-statusline.sh;
-    };
-    "herdr/usagebar/bin/run-update-check.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-update-check.sh;
-    };
-    "herdr/usagebar/bin/run-usagebar.sh" = {
-      source = fileReference ./herdr/usagebar/bin/run-usagebar.sh;
-    };
   };
 
   # the link canonicalizes to the repo checkout, so it survives rebuilds
@@ -540,14 +500,14 @@ in
         run ${herdrUpstream}/bin/herdr plugin link "$HOME/.config/herdr/agent-mark" > /dev/null || true
       '';
 
-  # point the forked plugin's bin/usagebar at the nix build and (re)register
-  # it, so a plugin uninstall or a fresh machine lands back on the fork
-  home.activation.linkHerdrUsagebar =
+  # the plugin runs from the fork checkout, with the nix build as its gitignored bin/usagebar
+  home.activation.linkHerdrUsagebar = pkgs.lib.mkIf (builtins.pathExists usagebarForkDir) (
     config.lib.dag.entryAfter [ "linkGeneration" ]
       ''
-        ln -sfn ${usagebarFork}/bin/usagebar "$HOME/.config/herdr/usagebar/bin/usagebar"
-        run ${herdrUpstream}/bin/herdr plugin link "$HOME/.config/herdr/usagebar" > /dev/null || true
-      '';
+        ln -sfn ${usagebarFork}/bin/usagebar "${usagebarForkDir}/bin/usagebar"
+        run ${herdrUpstream}/bin/herdr plugin link "${usagebarForkDir}" > /dev/null || true
+      ''
+  );
 
   nix = {
     enable = true;
