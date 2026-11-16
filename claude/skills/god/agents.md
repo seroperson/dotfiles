@@ -8,6 +8,8 @@ omp is off (owner, 2026-11-10: "Remove OMP from routing. Keep only PI."): its wo
 Every new worker is a pi agent on the model the provider schedule below names; non-RE work reuses the existing Sonnet (owner, 2026-11-11: "Stop all deepseek agents. Switch to GLM on z.ai", "Paused work - continue it on opencode-go GLM workers")
 For now only two kinds of worker run: pi for reverse engineering and every new worker, and the existing Sonnet workers for non-RE work; codex waits until the owner lifts this (owner, 2026-11-11: "keep only ... sonnet (for non-re work) temporarily")
 
+Task-scoped exception (owner, 2026-11-15: "Don't fan out more, all the work does this 1 codex agent"): `impl-cdn-headroom` is the one Codex worker for LootHole CDN image URLs and proxy headroom, including the paired cluster change, gates and deployment; no other worker or review fan-out for that task
+
 ## Provider schedule
 
 The owner (2026-11-11): "when deepseek peak interval appears, switch to glm. When GLM peak appears, switch to deepseek. When z.ai tokens are exausted and we're on glm, switch to glm on opencode-go"
