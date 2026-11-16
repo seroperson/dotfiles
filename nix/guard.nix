@@ -18,6 +18,74 @@
       [[allow]]
       rule = "heredoc.posix:inline-launcher-unverified"
       reason = "inline code run through a variable or substituted interpreter is routine agent work here; destructive embedded code still blocks under its refined rule id"
+
+      [[allow]]
+      rule = "core.filesystem:redirect-truncate-dynamic-path"
+      reason = "redirects to loop variables and dynamic paths are routine; credential-file-write and git-internals-write still block sensitive targets"
+
+      [[allow]]
+      rule = "core.filesystem:redirect-truncate-root-home"
+      reason = "overwriting existing project and log files under home with > is routine; credential-file-write and git-internals-write still block sensitive targets"
+
+      [[allow]]
+      rule = "core.filesystem:rm-recursive-general"
+      reason = "removing untracked or scratch subdirectories with rm -r (without -f) is routine; rm -rf stays blocked"
+
+      [[allow]]
+      rule = "core.filesystem:rm-recursive-root-home"
+      reason = "removing untracked or scratch subdirectories under home with rm -r (without -f) is routine; rm -rf stays blocked"
+
+      [[allow]]
+      rule = "core.filesystem:mv-dynamic-path"
+      reason = "moving files in loops or through path variables is routine"
+
+      [[allow]]
+      rule = "core.filesystem:mv-sensitive-source-root-home"
+      reason = "moving files between /tmp, /mnt and project trees under home is routine"
+
+      [[allow]]
+      rule = "core.filesystem:find-delete-general"
+      reason = "scoped find -delete on relative project subdirectories is routine; find-delete-root-home stays blocked"
+
+      [[allow]]
+      rule = "heredoc.python:os_remove"
+      reason = "single-file os.remove in inline python matches allowed plain rm; shutil.rmtree stays blocked"
+
+      [[allow]]
+      rule = "heredoc.python:os_unlink"
+      reason = "single-file os.unlink in inline python matches allowed plain rm; shutil.rmtree stays blocked"
+
+      [[allow]]
+      rule = "heredoc.python:os_rmdir"
+      reason = "empty-directory os.rmdir in inline python matches allowed plain rmdir; shutil.rmtree stays blocked"
+
+      [[allow]]
+      rule = "core.filesystem:tar-exec-unverified"
+      reason = "tar with command substitution for file lists is routine snapshot work"
+
+      [[allow]]
+      rule = "core.filesystem:sed-exec-unverified"
+      reason = "sed with computed line ranges is routine"
+
+      [[allow]]
+      rule = "heredoc.posix:substitution-unverified"
+      reason = "inline scripts combined with shell arguments or command substitutions are routine"
+
+      [[allow]]
+      rule = "heredoc.powershell:substitution-unverified"
+      reason = "C++ mangled symbols in inline python are misclassified as PowerShell substitutions"
+
+      [[allow]]
+      rule = "heredoc.shell:launcher-unverified"
+      reason = "running a resolved binary path from a variable with --python is routine"
+
+      [[allow]]
+      rule = "heredoc.shell:incomplete-analysis"
+      reason = "compound shell loops combined with heredocs are routine"
+
+      [[allow]]
+      rule = "windows.filesystem:windows-filesystem-semantic-unverified"
+      reason = "Windows path strings inside reverse-engineering scripts on Linux are not Windows filesystem commands"
     '';
   };
 }
