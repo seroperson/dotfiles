@@ -117,6 +117,9 @@ in
     pkgs.gnutar
     pkgs.gnumake
     tree-sitter # nvim-treesitter's main branch needs >= 0.26.1, the stable channel has 0.25
+    lazygit
+    gdu
+    bottom
 
     # Java / Scala
     pkgs.jdk
@@ -143,6 +146,7 @@ in
   ]) ++ onLinux (with pkgs.unstable; [
     # wsl-open is WSL-only
     wsl-open
+    xdg-utils
     # CDP browser for pi's Chrome DevTools MCP server; driven headless (no WSLg here)
     chromium
     # chromium headless finds zero system fonts on bare WSL, which renders

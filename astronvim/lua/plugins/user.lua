@@ -6,7 +6,20 @@ return {
   -- customize dashboard options
   {
     "folke/snacks.nvim",
+    init = function()
+      vim.api.nvim_create_autocmd("User", {
+        pattern = "VeryLazy",
+        once = true,
+        callback = function()
+          for _, name in ipairs { "bigfile", "explorer", "image", "quickfile", "scroll", "statuscolumn" } do
+            local ok, mod = pcall(require, "snacks." .. name)
+            if ok and type(mod) == "table" and type(mod.meta) == "table" then mod.meta.health = false end
+          end
+        end,
+      })
+    end,
     opts = {
+      image = { enabled = false },
       dashboard = {
         preset = {
           header = table.concat({

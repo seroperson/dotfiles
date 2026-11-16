@@ -49,6 +49,13 @@ return {
         title = false,
         messagesopt = "wait:0,history:1",
       },
+      g = {
+        clipboard = "osc52",
+        loaded_node_provider = 0,
+        loaded_perl_provider = 0,
+        loaded_python3_provider = 0,
+        loaded_ruby_provider = 0,
+      },
     },
     autocmds = {
       markdown_spell = {
