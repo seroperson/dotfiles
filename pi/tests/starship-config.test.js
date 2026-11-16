@@ -26,7 +26,7 @@ beforeAll(() => {
 	packageRoot = join(fixture, "packages/@narumitw/pi-starship");
 	mkdirSync(archive);
 	mkdirSync(packageRoot, { recursive: true });
-	const packed = JSON.parse(run("npm", ["pack", "https://registry.npmjs.org/@narumitw/pi-starship/-/pi-starship-0.67.1.tgz", "--offline", "--ignore-scripts", "--json", "--pack-destination", archive]));
+	const packed = JSON.parse(run("npm", ["pack", "https://registry.npmjs.org/@narumitw/pi-starship/-/pi-starship-0.67.2.tgz", "--offline", "--ignore-scripts", "--json", "--pack-destination", archive]));
 	run("tar", ["-xzf", join(archive, packed[0].filename), "-C", packageRoot, "--strip-components=1"]);
 	symlinkSync(dependencies, join(fixture, "node_modules"), "dir");
 	const patch = fileURLToPath(new URL("../patches/@narumitw--pi-starship--managed-config.patch", import.meta.url));

@@ -43,11 +43,11 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "1.5.0",
+  "lastChangelogVersion": "1.5.2",
   "theme": "dark",
   "packages": [
-    "npm:@narumitw/pi-starship@0.67.1",
-    "npm:pi-web-access@0.47.0",
+    "npm:@narumitw/pi-starship@0.67.2",
+    "npm:pi-web-access@0.48.0",
     "npm:pi-import-claude-history",
     "npm:pi-tool-display",
     "npm:@xynogen/pix-bash",
@@ -79,11 +79,11 @@
     "zai/glm-5.3-flash": "high"
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@narumitw/pi-starship@0.67.1\",\"scope\":\"user\"}": "0.67.1",
-    "{\"source\":\"npm:pi-web-access@0.47.0\",\"scope\":\"user\"}": "0.47.0",
+    "{\"source\":\"npm:@narumitw/pi-starship@0.67.2\",\"scope\":\"user\"}": "0.67.2",
+    "{\"source\":\"npm:pi-web-access@0.48.0\",\"scope\":\"user\"}": "0.48.0",
     "{\"source\":\"npm:pi-tool-display\",\"scope\":\"user\"}": "0.5.0",
-    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.0",
-    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.87.0",
+    "{\"source\":\"npm:@narumitw/pi-goal\",\"scope\":\"user\"}": "0.55.3",
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.88.1",
     "{\"source\":\"git:github.com/fitchmultz/pi-change-working-dir@v0.6.0\",\"scope\":\"user\"}": "0.6.0"
   }
 }

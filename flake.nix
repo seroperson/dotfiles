@@ -27,7 +27,7 @@
       url = "github:numtide/llm-agents.nix";
     };
     hermes-agent = {
-      url = "github:NousResearch/hermes-agent/v0.23.0";
+      url = "github:NousResearch/hermes-agent/v0.23.1";
     };
     # X's official MCP server: a bare server.py with no tags or nix expression;
     # built and patched in nix/hermes.nix
@@ -43,7 +43,7 @@
       flake = false;
     };
     omp = {
-      url = "github:can1357/oh-my-pi/v18.18.3";
+      url = "github:can1357/oh-my-pi/v18.20.2";
     };
   };
 
