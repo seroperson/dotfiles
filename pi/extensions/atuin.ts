@@ -83,6 +83,14 @@ function exitCodeFromResult(result: unknown, isError: boolean): number {
 	return 1;
 }
 
+function executionCwd(pi: ExtensionAPI, ctx: ExtensionContext): string {
+	const req: { sessionManager?: unknown; result?: { cwd: string } } = {
+		sessionManager: ctx.sessionManager,
+	};
+	pi.events?.emit("pi-change-working-dir:resolve-execution-cwd", req);
+	return req.result?.cwd ?? ctx.cwd;
+}
+
 export default function atuinPiExtension(pi: ExtensionAPI) {
 	// Atuin history IDs for in-flight bash tool calls, keyed by tool call ID
 	const pending = new Map<string, string>();
@@ -98,7 +106,7 @@ export default function atuinPiExtension(pi: ExtensionAPI) {
 		const command = (event.input as { command?: unknown }).command;
 		if (typeof command !== "string" || command.length === 0) return;
 
-		const historyId = await startHistory(pi, ctx.cwd, command);
+		const historyId = await startHistory(pi, executionCwd(pi, ctx), command);
 		if (historyId) pending.set(event.toolCallId, historyId);
 	});
 
@@ -109,6 +117,6 @@ export default function atuinPiExtension(pi: ExtensionAPI) {
 		if (!historyId) return;
 		pending.delete(event.toolCallId);
 
-		await endHistory(pi, ctx.cwd, historyId, exitCodeFromResult(event.result, event.isError));
+		await endHistory(pi, executionCwd(pi, ctx), historyId, exitCodeFromResult(event.result, event.isError));
 	});
 }

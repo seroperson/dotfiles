@@ -1,0 +1,43 @@
+@xynogen/pix-pretty: follow pi-change-working-dir in shell tools
+
+pix-bash registers its own bash tool at extension load, before
+pi-change-working-dir initializes, so pi-change-working-dir leaves it unwrapped
+and origTool.execute keeps running in the static startup toolCtx.cwd. Resolve
+the active directory over pi-change-working-dir:resolve-execution-cwd before
+spawning
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+--- a/src/shell-tool.ts
++++ b/src/shell-tool.ts
+@@ -94,6 +94,20 @@
+ 		.replace(/^\n+|\n+$/g, "");
+ }
+ 
++const RESOLVE_CWD = "pi-change-working-dir:resolve-execution-cwd";
++
++function resolveExecutionContext(pi: PiPrettyApi, toolCtx: ExtensionContext): ExtensionContext {
++	if (!toolCtx) return toolCtx;
++	const req: { sessionManager?: unknown; result?: { cwd: string; error?: string } } = {
++		sessionManager: toolCtx.sessionManager,
++	};
++	(pi as { events?: { emit?: (channel: string, data: unknown) => void } }).events?.emit?.(RESOLVE_CWD, req);
++	if (req.result?.error) throw new Error(req.result.error);
++	const nextCwd = req.result?.cwd;
++	if (!nextCwd || nextCwd === toolCtx.cwd) return toolCtx;
++	return Object.create(toolCtx, { cwd: { value: nextCwd, enumerable: true } });
++}
++
+ /** Register `options.name` as a pretty-rendered wrapper around a Pi shell tool. */
+ export function registerShellTool(
+ 	pi: PiPrettyApi,
+@@ -131,7 +145,8 @@
+ 			};
+ 
+ 			try {
+-				const result = (await origTool.execute(tid, params, sig, upd, toolCtx)) as ToolResultLike;
++				const execCtx = resolveExecutionContext(pi, toolCtx);
++				const result = (await origTool.execute(tid, params, sig, upd, execCtx)) as ToolResultLike;
+ 				setResultDetails(result, details(getTextContent(result)));
+ 				return result;
+ 			} catch (error) {

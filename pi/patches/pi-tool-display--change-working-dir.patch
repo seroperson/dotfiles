@@ -1,0 +1,65 @@
+pi-tool-display: follow pi-change-working-dir in built-in tool overrides
+
+pi-tool-display registers its read, grep, find, ls, edit and write overrides at
+extension load, before pi-change-working-dir initializes, so pi-change-working-dir
+leaves them unwrapped and they keep resolving relative paths against the static
+startup ctx.cwd. Query pi-change-working-dir:resolve-execution-cwd on each call
+
+Applied by pi/patches/apply.sh (see pi/patches/apply.sh and home.nix
+applyPiPatches)
+--- a/src/tool-overrides.ts
++++ b/src/tool-overrides.ts
+@@ -1632,14 +1632,25 @@
+     registeredBuiltInToolOverrides.add(toolName);
+   };
+ 
++  const resolveExecutionCwd = (ctx: { cwd: string; sessionManager?: unknown }): string => {
++    const req: { sessionManager?: unknown; result?: { cwd: string; error?: string } } = {
++      sessionManager: ctx.sessionManager,
++    };
++    pi.events?.emit("pi-change-working-dir:resolve-execution-cwd", req);
++    if (req.result?.error) {
++      throw new Error(req.result.error);
++    }
++    return req.result?.cwd ?? ctx.cwd;
++  };
++
+   function createBuiltinToolBase(toolName: keyof BuiltInTools) {
+     return {
+       description: bootstrapTools[toolName].description,
+       ...builtInPromptMetadata[toolName],
+       parameters: clonedParameters[toolName],
+       prepareArguments: getToolPrepareArguments(bootstrapTools[toolName]),
+-      async execute(toolCallId: string, params: Record<string, unknown>, signal: unknown, onUpdate: unknown, ctx: { cwd: string }) {
+-        return getBuiltInTools(ctx.cwd)[toolName].execute(
++      async execute(toolCallId: string, params: Record<string, unknown>, signal: unknown, onUpdate: unknown, ctx: { cwd: string; sessionManager?: unknown }) {
++        return getBuiltInTools(resolveExecutionCwd(ctx))[toolName].execute(
+           toolCallId,
+           params as never,
+           signal as never,
+@@ -1736,7 +1747,7 @@
+     renderShell: "default",
+     prepareArguments: getToolPrepareArguments(bootstrapTools.edit),
+     async execute(toolCallId, params, signal, onUpdate, ctx) {
+-      return getBuiltInTools(ctx.cwd).edit.execute(
++      return getBuiltInTools(resolveExecutionCwd(ctx)).edit.execute(
+         toolCallId,
+         params as never,
+         signal,
+@@ -1761,13 +1772,14 @@
+     parameters: clonedParameters.write,
+     prepareArguments: getToolPrepareArguments(bootstrapTools.write),
+     async execute(toolCallId, params, signal, onUpdate, ctx) {
+-      const previous = captureExistingWriteContent(ctx.cwd, params.path);
++      const cwd = resolveExecutionCwd(ctx);
++      const previous = captureExistingWriteContent(cwd, params.path);
+       recordWriteExecutionMeta(writeExecutionMetaByToolCallId, toolCallId, {
+         fileExistedBeforeWrite: previous.existed,
+         previousContent: previous.content,
+       });
+ 
+-      return getBuiltInTools(ctx.cwd).write.execute(
++      return getBuiltInTools(cwd).write.execute(
+         toolCallId,
+         params as never,
+         signal,
