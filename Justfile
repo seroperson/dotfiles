@@ -38,6 +38,10 @@ backup-list:
 wsl-system:
     sudo bash windows/wsl-system.sh
 
+# keep Win+Ctrl+Left/Right switching virtual desktops over games: AutoHotkey with UI Access at logon (UAC prompt to install)
+virtual-desktops:
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w windows/virtual-desktops.ps1)"
+
 # punch freed blocks out of the sparse vhdx to the Windows host (shows D: free before/after)
 release-space:
     @echo "D: free before: $(df -BG --output=avail /mnt/d | tail -1)"

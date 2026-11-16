@@ -227,7 +227,7 @@ try {
   if ($BackupDir -ne 'D:\wsl-backups') {
     Write-Host "Note: hourly backups keep going to D:\wsl-backups\restic (nix/backup.nix), not $BackupDir" -ForegroundColor Yellow
   }
-  Write-Host "`nDone. Still manual: pi install, docker volumes and the atticd container (~/atticd/README.md)." -ForegroundColor Green
+  Write-Host "`nDone. Still manual: pi install, just virtual-desktops, docker volumes and the atticd container (~/atticd/README.md)." -ForegroundColor Green
   & wsl.exe -d $Distro --cd '~'
 } catch {
   Write-Host "`nRestore failed: $_" -ForegroundColor Red
