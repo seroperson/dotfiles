@@ -27,4 +27,24 @@ for (( i = 1; i <= $#; i++ )); do
     exec python3 "$HOME/.claude/codex.py" "$@"
   fi
 done
+if (( ${argv[(Ie)--ds]} )); then
+  export ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic"
+  export ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY"
+  export ENABLE_PROMPT_CACHING_1H="1"
+  export ANTHROPIC_MODEL="deepseek-v4-pro"
+  export ANTHROPIC_DEFAULT_OPUS_MODEL="deepseek-v4-pro"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="deepseek-v4-flash"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL="deepseek-v4-flash"
+  argv=(--settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"deepseek-v4-flash"}}' "${(@)argv:#--ds}")
+elif (( ${argv[(Ie)--z]} )); then
+  export ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic"
+  export ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY"
+  export API_TIMEOUT_MS="3000000"
+  export ENABLE_PROMPT_CACHING_1H="1"
+  export ANTHROPIC_MODEL="glm-5.3-flash"
+  export ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash"
+  export ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7"
+  argv=(--settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' "${(@)argv:#--z}")
+fi
 exec "$HOME/.nix-profile/bin/claude" "$@"

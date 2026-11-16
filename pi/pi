@@ -26,20 +26,79 @@ update | install | uninstall | remove)
 *)
   # not shellCommandPrefix: pix-bash replaces the bash tool and never passes it on
   export BASH_ENV="$(dirname "$(readlink -f "$0")")/bash-env"
-  # --capcut and --video are ours, not pi's: only sessions started with them pay
-  # for those skills. The video skill folder already holds capcut-edit
+  # --capcut, --video, --ds, --z and --go are ours, not pi's
   video=0
-  for arg in "$@"; do
-    [ "$arg" = --video ] && video=1
-  done
-  args=()
+  go=0
   for arg in "$@"; do
     case "$arg" in
-    --video) args+=(--skill "$HOME/.local/share/video-guru/skills") ;;
-    --capcut) [ "$video" = 1 ] || args+=(--skill "$HOME/.local/share/capcut-cli/skills/capcut-edit") ;;
-    *) args+=("$arg") ;;
+    --video) video=1 ;;
+    --go | --go=*) go=1 ;;
     esac
   done
+  args=()
+  go_model=""
+  preset_provider=""
+  preset_model=""
+  has_model=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --video) args+=(--skill "$HOME/.local/share/video-guru/skills") ;;
+    --capcut) [ "$video" = 1 ] || args+=(--skill "$HOME/.local/share/capcut-cli/skills/capcut-edit") ;;
+    --ds)
+      preset_provider=deepseek
+      preset_model=deepseek-v4-pro
+      ;;
+    --z)
+      preset_provider=zai
+      preset_model=glm-5.3-flash
+      ;;
+    --go=*) go_model="${1#--go=}" ;;
+    --go)
+      if [ $# -ge 2 ]; then
+        case "$2" in
+        -* | *" "* | *.jsonl | "") ;;
+        *)
+          go_model="$2"
+          shift
+          ;;
+        esac
+      fi
+      ;;
+    --provider)
+      if [ "$go" = 1 ] && [ $# -ge 2 ]; then
+        args+=(--provider opencode-go)
+        shift
+      else
+        args+=("$1")
+      fi
+      ;;
+    --model)
+      has_model=1
+      if [ "$go" = 1 ] && [ $# -ge 2 ]; then
+        args+=(--model "opencode-go/${2#*/}")
+        shift
+      else
+        args+=("$1")
+      fi
+      ;;
+    *) args+=("$1") ;;
+    esac
+    shift
+  done
+  if [ "$go" = 1 ]; then
+    if [ -n "$go_model" ]; then
+      args+=(--model "opencode-go/${go_model#opencode-go/}")
+    elif [ -n "$preset_model" ]; then
+      args+=(--model "opencode-go/$preset_model")
+    elif [ "$has_model" = 0 ]; then
+      go_model=$("$pi" --no-extensions --list-models opencode-go |
+        fzf --header-lines=1 --with-nth=2.. --prompt='opencode-go> ' | awk '{print $2}')
+      [ -n "$go_model" ] || exit 1
+      args+=(--model "opencode-go/$go_model")
+    fi
+  elif [ -n "$preset_model" ] && [ "$has_model" = 0 ]; then
+    args+=(--provider "$preset_provider" --model "$preset_model")
+  fi
   # settings.json keeps pi-browser-use installed but unloaded, BROWSER_MCP=1 (pi-browser) opts in
   if [ "${BROWSER_MCP:-}" = 1 ]; then
     args+=(-e "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/npm/node_modules/pi-browser-use")

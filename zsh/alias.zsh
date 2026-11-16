@@ -157,12 +157,46 @@ fi
 # first resume of a big session re-reads its history uncached and is slow - that
 # is a one-time rebuild per session, not a recurring cost
 claudex() {
-    # Context/subagent env pinned explicitly so this wrapper differs from
-    # claudexds/claudexz only by model and base URL - the fewer axes that
-    # differ across relaunch styles, the more cache survives a resume
-    ANTHROPIC_MODEL="opus[1m]" \
-        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-5"}}' \
-               --dangerously-skip-permissions "$@"
+    emulate -L zsh
+    local mode=""
+    local -a args
+    for arg in "$@"; do
+        case $arg in
+        --ds) mode=ds ;;
+        --z) mode=z ;;
+        *) args+=("$arg") ;;
+        esac
+    done
+    case $mode in
+    ds)
+        ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
+        ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY" \
+        ENABLE_PROMPT_CACHING_1H="1" \
+        ANTHROPIC_MODEL="deepseek-v4-pro" \
+        ANTHROPIC_DEFAULT_OPUS_MODEL="deepseek-v4-pro" \
+        ANTHROPIC_DEFAULT_SONNET_MODEL="deepseek-v4-flash" \
+        ANTHROPIC_DEFAULT_HAIKU_MODEL="deepseek-v4-flash" \
+            claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"deepseek-v4-flash"}}' \
+                   --dangerously-skip-permissions "${args[@]}"
+        ;;
+    z)
+        ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic" \
+        ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY" \
+        API_TIMEOUT_MS="3000000" \
+        ENABLE_PROMPT_CACHING_1H="1" \
+        ANTHROPIC_MODEL="glm-5.3-flash" \
+        ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash" \
+        ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7" \
+        ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7" \
+            claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' \
+                   --dangerously-skip-permissions "${args[@]}"
+        ;;
+    *)
+        ANTHROPIC_MODEL="opus[1m]" \
+            claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-5"}}' \
+                   --dangerously-skip-permissions "${args[@]}"
+        ;;
+    esac
 }
 
 # claudex for browser work: the shared MCP file (chrome-devtools plus
@@ -181,45 +215,6 @@ claude-browser() {
 claudex46() {
     ANTHROPIC_MODEL="claude-opus-4-6[1m]" \
         claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-4-6[1m]"}}' \
-               --dangerously-skip-permissions "$@"
-}
-
-# Same, but against DeepSeek's Anthropic-compatible endpoint - a function rather
-# than an alias only because of the env prefix (key lives in machine-based.zshenv).
-# Claude Code assumes 200k for models it doesn't know, so the 1m window both these
-# providers offer has to be declared explicitly or most of it goes unused.
-# ENABLE_PROMPT_CACHING_1H applies to either provider: the 5m cache TTL is the
-# default on third-party endpoints and idle gaps past it re-read the whole context.
-# MCP is left unrestricted so project .mcp.json servers load - the cost is that a
-# custom base URL disables MCP tool search, so tool defs land in the cached prefix
-# where a stdio server reconnecting invalidates everything.
-# The context/subagent overrides go through --settings rather than the env prefix
-# above: settings.json's env block outranks shell exports, and the global one sets
-# a 500k cap and a Claude subagent model that these providers must not inherit
-claudexds() {
-    ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic" \
-    ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY" \
-    ENABLE_PROMPT_CACHING_1H="1" \
-    ANTHROPIC_MODEL="deepseek-v4-pro" \
-    ANTHROPIC_DEFAULT_OPUS_MODEL="deepseek-v4-pro" \
-    ANTHROPIC_DEFAULT_SONNET_MODEL="deepseek-v4-flash" \
-    ANTHROPIC_DEFAULT_HAIKU_MODEL="deepseek-v4-flash" \
-        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"deepseek-v4-flash"}}' \
-               --dangerously-skip-permissions "$@"
-}
-
-# Same again for z.ai's GLM. The long API_TIMEOUT_MS is z.ai's own recommendation -
-# GLM streams slowly enough on long agentic runs to trip the default timeout
-claudexz() {
-    ANTHROPIC_BASE_URL="https://api.z.ai/api/anthropic" \
-    ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY" \
-    API_TIMEOUT_MS="3000000" \
-    ENABLE_PROMPT_CACHING_1H="1" \
-    ANTHROPIC_MODEL="glm-5.3-flash" \
-    ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash" \
-    ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7" \
-    ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7" \
-        claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' \
                --dangerously-skip-permissions "$@"
 }
 
@@ -249,79 +244,127 @@ zcode() {
     return $rc
 }
 
-# pi ships deepseek and zai as built-in providers and reads DEEPSEEK_API_KEY /
-# ZAI_API_KEY straight from the environment, so unlike the claudex* wrappers above
-# these only pin the provider/model pair - the rest lives in ~/.pi/agent/settings.json
-pids() {
-    pi --provider deepseek --model deepseek-v4-pro "$@"
-}
-
-piz() {
-    pi --provider zai --model glm-5.3-flash "$@"
-}
-
-# omp mirrors pi: same providers, same env keys, one model selector each -
-# bare omp already runs zai glm-5.3-flash at high thinking via modelRoles
-ompds() {
-    omp --model deepseek/deepseek-v4-pro "$@"
-}
-
-ompz() {
-    omp --model zai/glm-5.3-flash:high "$@"
-}
-
 # OpenCode Go re-serves glm and deepseek ids, so the provider is always pinned
 _opencode_go_pick() {
     fzf --header-lines=1 --with-nth=2.. --prompt='opencode-go> ' | awk '{print $2}'
 }
 
-pigo() {
-    local model=$1
-    if [[ -z $model || $model == -* ]]; then
-        model=$(pi --no-extensions --list-models opencode-go | _opencode_go_pick)
-        [[ -n $model ]] || return 1
-    else
-        shift
-    fi
-    pi --model "opencode-go/$model" "$@"
+_omp_go_pick() {
+    command omp models opencode-go --json --no-extensions |
+        jq -r '["provider", "model", "context"], (.models[] | [.provider, .id, "\(.contextWindow / 1000 | floor)k"]) | @tsv' |
+        column -t -s $'\t' | _opencode_go_pick
 }
 
-ompgo() {
-    local model=$1
-    if [[ -z $model || $model == -* ]]; then
-        model=$(omp models opencode-go --json --no-extensions |
-            jq -r '["provider", "model", "context"], (.models[] | [.provider, .id, "\(.contextWindow / 1000 | floor)k"]) | @tsv' |
-            column -t -s $'\t' | _opencode_go_pick)
-        [[ -n $model ]] || return 1
-    else
-        shift
+_oc_go_pick() {
+    { print 'provider model'; command opencode models --standalone | awk -F/ '$1 == "opencode-go" { print $1, $2 }' } |
+        column -t | _opencode_go_pick
+}
+
+omp() {
+    emulate -L zsh
+    if (( ! ${argv[(I)--go|--go=*|--ds|--z]} )); then
+        command omp "$@"
+        return
     fi
-    omp --model "opencode-go/$model" "$@"
+    local -a args
+    local go=0 go_model="" preset_model="" has_model=0
+    while (( $# )); do
+        case $1 in
+        --ds) preset_model="deepseek/deepseek-v4-pro" ;;
+        --z) preset_model="zai/glm-5.3-flash:high" ;;
+        --go=*)
+            go=1
+            go_model=${1#--go=}
+            ;;
+        --go)
+            go=1
+            if (( $# >= 2 )) && [[ $2 != -* && $2 != *" "* && $2 != *.jsonl ]]; then
+                go_model=$2
+                shift
+            fi
+            ;;
+        --model)
+            has_model=1
+            if (( $# >= 2 )); then
+                args+=(--model "$2")
+                shift
+            else
+                args+=("$1")
+            fi
+            ;;
+        *) args+=("$1") ;;
+        esac
+        shift
+    done
+    if (( go )); then
+        if [[ -n $go_model ]]; then
+            args+=(--model "opencode-go/${go_model#opencode-go/}")
+        elif [[ -n $preset_model ]]; then
+            args+=(--model "opencode-go/${preset_model#*/}")
+        elif (( has_model )); then
+            local i=${args[(i)--model]}
+            (( i < $#args )) && args[$((i + 1))]="opencode-go/${args[$((i + 1))]#*/}"
+        else
+            go_model=$(_omp_go_pick)
+            [[ -n $go_model ]] || return 1
+            args+=(--model "opencode-go/$go_model")
+        fi
+    elif [[ -n $preset_model ]] && (( ! has_model )); then
+        args+=(--model "$preset_model")
+    fi
+    command omp "${args[@]}"
+}
+
+opencode() {
+    emulate -L zsh
+    if (( ! ${argv[(I)--go|--go=*|--ds|--z]} )); then
+        command opencode "$@"
+        return
+    fi
+    local -a args
+    local go=0 go_model="" preset_model=""
+    while (( $# )); do
+        case $1 in
+        --ds) preset_model="deepseek/deepseek-v4-pro" ;;
+        --z) preset_model="zai-coding-plan/glm-5.3-flash" ;;
+        --go=*)
+            go=1
+            go_model=${1#--go=}
+            ;;
+        --go)
+            go=1
+            if (( $# >= 2 )) && [[ $2 != -* && $2 != *" "* && $2 != *.jsonl && $2 != ses_* ]]; then
+                go_model=$2
+                shift
+            fi
+            ;;
+        *) args+=("$1") ;;
+        esac
+        shift
+    done
+    local target=""
+    if (( go )); then
+        if [[ -n $go_model ]]; then
+            target="opencode-go/${go_model#opencode-go/}"
+        elif [[ -n $preset_model ]]; then
+            target="opencode-go/${preset_model#*/}"
+        elif [[ ${OPENCODE_CONFIG_CONTENT:-} == *'"model":"'* ]]; then
+            go_model=${${OPENCODE_CONFIG_CONTENT#*\"model\":\"}%%\"*}
+            target="opencode-go/${go_model#*/}"
+        else
+            go_model=$(_oc_go_pick)
+            [[ -n $go_model ]] || return 1
+            target="opencode-go/$go_model"
+        fi
+    else
+        target=$preset_model
+    fi
+    OPENCODE_CONFIG_CONTENT="{\"model\":\"$target\"}" command opencode "${args[@]}"
 }
 
 # the bare OpenCode TUI has no --model flag; the private server the wrapper starts reads this inline config instead
 _opencode_model() {
     OPENCODE_CONFIG_CONTENT="{\"model\":\"$1\"}" opencode "${@:2}"
-}
-
-ocds() {
-    _opencode_model deepseek/deepseek-v4-pro "$@"
-}
-
-ocz() {
-    _opencode_model zai-coding-plan/glm-5.3-flash "$@"
-}
-
-ocgo() {
-    local model=$1
-    if [[ -z $model || $model == -* ]]; then
-        model=$({ print 'provider model'; opencode models --standalone | awk -F/ '$1 == "opencode-go" { print $1, $2 }' } |
-            column -t | _opencode_go_pick)
-        [[ -n $model ]] || return 1
-    else
-        shift
-    fi
-    _opencode_model "opencode-go/$model" "$@"
 }
 
 # Zen's free models answer only OpenCode's own client, which is why they live here and not in pi or omp
@@ -374,21 +417,31 @@ _session_resolve() {
 # Extra args become the first prompt
 picr() {
 	emulate -L zsh
-	(( $# )) || { print -u2 "usage: picr <session id, prefix or .jsonl path>"; return 1 }
+	local -a mode_args
+	while [[ ${1:-} == (--ds|--z|--go*) ]]; do
+		mode_args+=("$1")
+		local flag=$1
+		shift
+		if [[ $flag == --go && -n ${1:-} && $1 != -* && $1 != *.jsonl ]] && (( $# >= 2 )); then
+			mode_args+=("$1")
+			shift
+		fi
+	done
+	(( $# )) || { print -u2 "usage: picr [--ds|--z|--go [model]] <session id, prefix or .jsonl path>"; return 1 }
 	local resolved
 	resolved=$(_session_resolve "$1") || return
 	local kind=${resolved%%:*} src=${resolved#*:}
 	shift
 	case $kind in
 	pi)
-		pi --session "$src" "$@" ;;
+		pi "${mode_args[@]}" --session "$src" "$@" ;;
 	omp)
 		local dst="$HOME/.pi/agent/sessions/${src:h:t}/${src:t}"
 		if [[ ! -f $dst ]]; then
 			mkdir -p "${dst:h}"
 			grep -v '^{"type":"title"' "$src" > "$dst"
 		fi
-		pi --session "$dst" "$@" ;;
+		pi "${mode_args[@]}" --session "$dst" "$@" ;;
 	claude)
 		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
 		local -a before after fresh
@@ -400,7 +453,7 @@ picr() {
 			print -u2 "picr: import produced no session (bad id or no importable turns)"
 			return 1
 		}
-		pi --session "$(command ls -t -- "${fresh[@]}" | head -1)" "$@" ;;
+		pi "${mode_args[@]}" --session "$(command ls -t -- "${fresh[@]}" | head -1)" "$@" ;;
 	esac
 }
 
@@ -425,8 +478,18 @@ _omp_session_path() {
 # picker. Extra args become the first prompt
 ompcr() {
 	emulate -L zsh
+	local -a mode_args
+	while [[ ${1:-} == (--ds|--z|--go*) ]]; do
+		mode_args+=("$1")
+		local flag=$1
+		shift
+		if [[ $flag == --go && -n ${1:-} && $1 != -* && $1 != *.jsonl ]] && ( (( $# >= 2 )) || ! _session_resolve "$1" >/dev/null 2>&1 ); then
+			mode_args+=("$1")
+			shift
+		fi
+	done
 	if (( $# == 0 )); then
-		omp -r
+		omp "${mode_args[@]}" -r
 		return
 	fi
 	local resolved
@@ -435,14 +498,14 @@ ompcr() {
 	shift
 	case $kind in
 	omp)
-		omp --resume "$src" "$@" ;;
+		omp "${mode_args[@]}" --resume "$src" "$@" ;;
 	pi)
 		local dst=$(_omp_session_path "$src")
 		if [[ ! -f $dst ]]; then
 			mkdir -p "${dst:h}"
 			cp "$src" "$dst"
 		fi
-		omp --resume "$dst" "$@" ;;
+		omp "${mode_args[@]}" --resume "$dst" "$@" ;;
 	claude)
 		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
 		local -a before after fresh
@@ -458,14 +521,19 @@ ompcr() {
 		local dst=$(_omp_session_path "$imported")
 		mkdir -p "${dst:h}"
 		cp "$imported" "$dst"
-		omp --resume "$dst" "$@" ;;
+		omp "${mode_args[@]}" --resume "$dst" "$@" ;;
 	esac
 }
 
 claudecr() {
 	emulate -L zsh
+	local -a mode_args
+	while [[ ${1:-} == (--ds|--z) ]]; do
+		mode_args+=("$1")
+		shift
+	done
 	if (( $# == 0 )); then
-		claudex --resume
+		claudex "${mode_args[@]}" --resume
 		return
 	fi
 	local resolved
@@ -474,11 +542,11 @@ claudecr() {
 	shift
 	case $kind in
 	claude)
-		claudex --resume "${src:t:r}" "$@" ;;
+		claudex "${mode_args[@]}" --resume "${src:t:r}" "$@" ;;
 	pi|omp|codex)
 		local id
 		id=$(python3 "$HOME/.claude/import-pi-session.py" "$src" "$@") || return
-		claudex --resume "$id" ;;
+		claudex "${mode_args[@]}" --resume "$id" ;;
 	esac
 }
 
@@ -508,35 +576,60 @@ codexcr() {
 # OpenCode keeps sessions in sqlite, so a pi or omp session imports as a new one, dialogue only like claudecr
 occr() {
 	emulate -L zsh
-	local zen
+	local provider model
 	if [[ ${1:-} == --zen ]]; then
-		zen=$_opencode_zen_model
+		provider=opencode
+		model=$_opencode_zen_model
 		shift
+	elif [[ ${1:-} == --ds ]]; then
+		provider=deepseek
+		model=deepseek-v4-pro
+		shift
+	elif [[ ${1:-} == --z ]]; then
+		provider=zai-coding-plan
+		model=glm-5.3-flash
+		shift
+	elif [[ ${1:-} == --go* ]]; then
+		provider=opencode-go
+		if [[ $1 == --go=* ]]; then
+			model=${1#--go=}
+			shift
+		else
+			shift
+			if [[ -n ${1:-} && $1 != -* && $1 != ses_* && $1 != *.jsonl ]] && ! _session_resolve "$1" >/dev/null 2>&1; then
+				model=$1
+				shift
+			else
+				model=$(_oc_go_pick)
+				[[ -n $model ]] || return 1
+			fi
+		fi
+		model=${model#opencode-go/}
 	elif (( $# == 0 )); then
 		opencode --continue
 		return
 	fi
 	local id=${1:-}
 	if [[ -z $id ]]; then
-		id=$(opencode session list --standalone --format json -n 1 | jq -r '.[0].id // empty')
+		id=$(command opencode session list --standalone --format json -n 1 | jq -r '.[0].id // empty')
 		[[ -n $id ]] || { print -u2 "occr: no OpenCode session to continue here"; return 1 }
 	fi
 	if [[ $id == ses_* ]]; then
-		# a model pinned on the session outranks the configured default, so --zen pins Zen there
-		if [[ -n $zen ]]; then
-			opencode api --standalone POST "/api/session/$id/model" -d "{\"model\":{\"providerID\":\"opencode\",\"id\":\"$zen\"}}" >/dev/null || return
+		# a model pinned on the session outranks the configured default, so --zen and --go pin it there
+		if [[ -n $model ]]; then
+			command opencode api --standalone POST "/api/session/$id/model" -d "{\"model\":{\"providerID\":\"$provider\",\"id\":\"$model\"}}" >/dev/null || return
 		fi
 	else
 		local resolved session
 		resolved=$(_session_resolve "$id") || return
 		[[ $resolved == (pi|omp):* ]] || { print -u2 "occr: only OpenCode, pi and omp sessions continue in OpenCode"; return 1 }
-		session=$(python3 "$HOME/.claude/import-pi-session.py" --to opencode ${zen:+--model=opencode/$zen} "${resolved#*:}") || return
-		id=$(print -r -- "$session" | opencode session import --standalone /dev/stdin) || return
+		session=$(python3 "$HOME/.claude/import-pi-session.py" --to opencode ${model:+--model=$provider/$model} "${resolved#*:}") || return
+		id=$(print -r -- "$session" | command opencode session import --standalone /dev/stdin) || return
 		id=${id##* }
 	fi
 	local -a initial
 	(( $# > 1 )) && initial=(--prompt "${*:2}")
-	opencode --session "$id" "${initial[@]}"
+	command opencode --session "$id" "${initial[@]}"
 }
 
 # Browser MCPs (chrome-devtools, vibe-annotations) are opt-in: they cost
