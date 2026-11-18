@@ -9,6 +9,23 @@
     # every hook run otherwise re-registers dcg in claude/settings.json under a
     # raw store path, which a later nix GC breaks; the hook is declared there
     self_heal_hook = false
+
+    [packs]
+    custom_paths = ["~/.config/dcg/packs/*.yaml"]
+  '';
+
+  home.file.".config/dcg/packs/wsl.yaml".text = ''
+    schema_version: 1
+    id: local.wsl
+    name: WSL distro disk
+    version: 1.0.0
+    keywords: [wsl]
+    destructive_patterns:
+      - name: manage-vhdx
+        pattern: '\bwsl(?:\.exe)?\b[^\n;&|]*\s--manage\s[^\n;&|]*\s(?:--set-sparse|-s|--resize|--move)\b'
+        severity: critical
+        description: wsl --manage --set-sparse, --resize and --move rewrite the distro's ext4.vhdx and broke it once
+        explanation: Only the user runs these, by hand from Windows.
   '';
 
   # force: `dcg allow` rewrites this file in place, which would make the next switch abort on a clobber

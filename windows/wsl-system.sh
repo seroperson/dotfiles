@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Root-owned distro tuning home-manager cannot write; idempotent, `just wsl-system` reapplies it
+# Root-owned distro tuning home-manager cannot write; idempotent, nix/wsl.nix runs it on every switch
 set -euo pipefail
 
 changed=()
@@ -53,9 +53,10 @@ Description=Background work that yields the CPU
 CPUWeight=20
 EOF
 
+# pekingese-showdown's local CI gate builds through the daemon and needs a full share, only CI job containers yield
 put /etc/systemd/system/nix-daemon.service.d/background.conf <<'EOF'
 [Service]
-Slice=background.slice
+Slice=system.slice
 EOF
 
 # systemd counts WSL as a container and fstrim skips containers, yet / here is a real ext4.vhdx
@@ -65,6 +66,30 @@ for unit in fstrim.timer fstrim.service; do
 ConditionVirtualization=
 EOF
 done
+# nothing caps Linux free space at D:'s, so deleted data must not hold D: space for a week
+put /etc/systemd/system/fstrim.timer.d/daily.conf <<'EOF'
+[Timer]
+OnCalendar=
+OnCalendar=daily
+EOF
+# few large holes keep the vhdx's NTFS fragment list small, `just release-space` trims every gap on demand
+put /etc/systemd/system/fstrim.service.d/override.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/fstrim --minimum 64M --verbose /
+EOF
+
+# continuous discard would punch a hole per freed block into the vhdx, so the daily fstrim batches it instead
+# WSL reads it at distro start, a change applies after `wsl --terminate archlinux`
+put /etc/wsl.conf <<'EOF'
+[boot]
+command="mount -o remount,nodiscard /"
+systemd=true
+[user]
+default=seroperson
+[interop]
+appendWindowsPath=false
+EOF
 
 private="$(dirname "$(readlink -f "$0")")/../private"
 
@@ -111,7 +136,7 @@ fi
 sysctl -q -p /etc/sysctl.d/90-wsl.conf
 systemctl daemon-reload
 systemctl enable -q zram-swap.service
-# on a sparse ext4.vhdx a trim hands freed blocks back to Windows, catching what the discard mount misses
+# on a sparse ext4.vhdx only a trim hands freed blocks back to Windows
 systemctl enable -q --now fstrim.timer
 # the Arch WSL image masks it to spare WSLg's /tmp/.X11-unix, but guiApplications=false and /tmp sits on the vhdx
 systemctl unmask -q systemd-tmpfiles-clean.service

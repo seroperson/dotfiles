@@ -34,10 +34,6 @@ backup-list:
     restic -r /mnt/d/wsl-backups/restic \
       --password-file ~/.config/restic/password snapshots
 
-# apply the root-owned WSL tuning: sysctl, zram swap, nix-daemon slice and substituter, docker and the CI runner
-wsl-system:
-    sudo bash windows/wsl-system.sh
-
 # keep Win+Ctrl+Left/Right switching virtual desktops over games: AutoHotkey with UI Access at logon (UAC prompt to install)
 virtual-desktops:
     /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w windows/virtual-desktops.ps1)"

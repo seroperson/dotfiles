@@ -109,6 +109,21 @@ class DestructiveGuardTests(unittest.TestCase):
                 self.assertIn("core.git:reset-hard", result.stderr)
                 self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_wsl_vhdx_rewrites_are_denied(self):
+        for command in [
+            "wsl.exe --manage archlinux --resize 500GB",
+            "/mnt/c/Windows/System32/wsl.exe --manage archlinux -s true --allow-unsafe",
+            'powershell.exe -Command "wsl --manage archlinux --set-sparse false"',
+            'cmd.exe /c "wsl --manage archlinux --move D:\\WSL\\new"',
+        ]:
+            with self.subTest(command=command):
+                result = self.fire(command)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("local.wsl:manage-vhdx", result.stderr)
+        for command in ["wsl.exe -l -v", "wsl.exe --shutdown", "wsl --manage archlinux --set-default-user seroperson"]:
+            with self.subTest(command=command):
+                self.assertEqual(self.fire(command).returncode, 0)
+
     def test_safe_commands_and_quoted_examples_are_allowed(self):
         for command in ["git status --short", "rtk git status --short", "rtk bypass git log -1", 'printf "%s" "rtk git reset --hard"', "python3 - <<'PY'\nexample = 'rtk git reset --hard'\nprint(example)\nPY"]:
             with self.subTest(command=command):
