@@ -71,18 +71,18 @@ in
 
   omp = (mkBinary {
     pname = "omp";
-    version = "18.20.2";
+    version = "18.22.2";
     repository = "can1357/oh-my-pi";
     archive = false;
     libraries = [ pkgs.stdenv.cc.cc.lib ];
     assets = {
       x86_64-linux = {
         name = "omp-linux-x64";
-        hash = "sha256-80z6VzEe1npF8BuxohUZytTXSHXRgTFvAPoM1qSryqo=";
+        hash = "sha256-gKaSxa25xxEkuxHne9fts8+Pu6tpgNsyBty2pMspBbU=";
       };
       aarch64-darwin = {
         name = "omp-darwin-arm64";
-        hash = "sha256-4t4JdM5YG/zyBE6nlccS+iQP34ME9720s9gbFU0rV/w=";
+        hash = "sha256-0CJT+fXhO6+ir2pqdzz3UxAZ03N5sHOiBLG+EouWFFg=";
       };
     };
   }).overrideAttrs (old: lib.optionalAttrs isLinux {
