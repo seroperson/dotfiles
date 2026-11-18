@@ -809,7 +809,11 @@ def finish_wait(root, name, w, result):
                 report.chmod(0o444)
     except OSError:
         pass  # a report restore must never stop the result from being recorded
-    update(root, name, state=result)
+    if result in ("quiet", "stuck") and w.get("state") in ("undelivered", "unconfirmed"):
+        # a refused send must stay retryable; the wait outcome goes in its own field
+        update(root, name, last_wait=result)
+    else:
+        update(root, name, state=result)
     auto_commit(root, f"{slug(root.name)}: wait {name} seq {w['seq']} {result}")
 
 
@@ -1445,6 +1449,29 @@ def self_test():
                   and (sd / "reports/re-hull-rupture-1.md.stray-re-hull-rupture-8").read_text()
                   == "clobbered by seq 8\n"
                   and "wrote outside its own report" in err.getvalue())
+
+            with Ledger(root) as ledger:
+                ledger.data["workers"]["re-wait"] = {"seq": 1, "state": "undelivered",
+                                                     "report": str(sd / "reports/re-wait-1.md")}
+            (sd / "reports/re-wait-1.md").write_text("quiet report\n")
+            auto_commit(root, "proj: wait re-wait seq 1 baseline")
+            finish_wait(root, "re-wait", {"seq": 1, "state": "undelivered",
+                                         "report": str(sd / "reports/re-wait-1.md")}, "quiet")
+            finish_wait(root, "re-wait", {"seq": 1, "state": "undelivered",
+                                         "report": str(sd / "reports/re-wait-1.md")}, "stuck")
+            check("a quiet or stuck wait keeps a refused send retryable",
+                  read_ledger(root)["workers"]["re-wait"]["state"] == "undelivered"
+                  and read_ledger(root)["workers"]["re-wait"]["last_wait"] == "stuck")
+            finish_wait(root, "re-wait", {"seq": 1, "state": "working",
+                                         "report": str(sd / "reports/re-wait-1.md")}, "quiet")
+            check("a quiet wait still settles a working worker",
+                  read_ledger(root)["workers"]["re-wait"]["state"] == "quiet")
+            (sd / "reports/re-wait-1.md").write_text("Status: DONE - x\nREPORT-END-abc123\n")
+            finish_wait(root, "re-wait", {"seq": 1, "state": "undelivered",
+                                         "report": str(sd / "reports/re-wait-1.md")}, "done")
+            check("a finished report still settles the worker",
+                  read_ledger(root)["workers"]["re-wait"]["state"] == "done"
+                  and not (sd / "reports/re-wait-1.md").stat().st_mode & 0o222)
 
             # a note amends the task in place: no new seq, the same report path and end token,
             # and the armed wait keeps its lock

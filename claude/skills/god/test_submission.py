@@ -290,6 +290,33 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(len(self.transport.prompts), 1)
         self.assertEqual(self.transport.keys, [])
 
+    def test_quiet_wait_keeps_refused_sends_retryable(self):
+        with patch.object(herd, "herdr", self.transport), patch.object(herd, "STATE_HOME", self.root / "god"), \
+                patch.object(herd, "auto_commit"), patch.object(herd, "update") as update:
+            herd.finish_wait(self.root, "worker", {"seq": 1, "state": "undelivered",
+                                                   "report": "/tmp/report.md"}, "quiet")
+            self.assertEqual(update.call_args.kwargs, {"last_wait": "quiet"})
+            w = {"session": "session-a", "brief": "/tmp/unique-task-1.md", "seq": 1,
+                 "report": "/tmp/report.md", "state": "undelivered"}
+            herd.retry_send(self.root, "worker", w)
+            self.assertEqual(update.call_args.kwargs["state"], "working")
+            self.assertEqual(len(self.transport.prompts), 1)
+            self.transport.mode = "stalled"
+            other = {**w, "brief": "/tmp/unique-task-2.md", "state": "unconfirmed"}
+            with self.assertRaises(herd.Fail) as raised:
+                herd.retry_send(self.root, "worker", other)
+            self.assertNotIn("nothing unconfirmed to retry", str(raised.exception))
+            self.assertEqual((len(self.transport.prompts), len(self.transport.keys)), (1, 0))
+            herd.finish_wait(self.root, "worker", {"seq": 1, "state": "unconfirmed",
+                                                   "report": "/tmp/report.md"}, "stuck")
+            self.assertEqual(update.call_args.kwargs, {"last_wait": "stuck"})
+            herd.finish_wait(self.root, "worker", {"seq": 1, "state": "working",
+                                                   "report": "/tmp/report.md"}, "quiet")
+            self.assertEqual(update.call_args.kwargs, {"state": "quiet"})
+            herd.finish_wait(self.root, "worker", {"seq": 1, "state": "undelivered",
+                                                   "report": "/tmp/report.md"}, "done")
+            self.assertEqual(update.call_args.kwargs, {"state": "done"})
+
     def test_managed_alias_reuse_does_not_retarget_a_moved_session(self):
         wrong = {**self.transport.agent, "pane_id": "old-pane", "name": "worker",
                  "agent_session": {"agent": "codex", "kind": "id", "value": "different-session"}}
