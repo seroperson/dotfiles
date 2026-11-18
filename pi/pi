@@ -26,12 +26,10 @@ update | install | uninstall | remove)
 *)
   # not shellCommandPrefix: pix-bash replaces the bash tool and never passes it on
   export BASH_ENV="$(dirname "$(readlink -f "$0")")/bash-env"
-  # --capcut, --video, --ds, --z and --go are ours, not pi's
-  video=0
+  # --ds, --z and --go are ours, not pi's
   go=0
   for arg in "$@"; do
     case "$arg" in
-    --video) video=1 ;;
     --go | --go=*) go=1 ;;
     esac
   done
@@ -42,8 +40,6 @@ update | install | uninstall | remove)
   has_model=0
   while [ $# -gt 0 ]; do
     case "$1" in
-    --video) args+=(--skill "$HOME/.local/share/video-guru/skills") ;;
-    --capcut) [ "$video" = 1 ] || args+=(--skill "$HOME/.local/share/capcut-cli/skills/capcut-edit") ;;
     --ds)
       preset_provider=deepseek
       preset_model=deepseek-v4-pro

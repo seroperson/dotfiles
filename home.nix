@@ -58,13 +58,13 @@ in
     let module = "${dotfilesDirectory}/private/default.nix"; in
     if builtins.pathExists module then [ module ] else [ ]
   )
-  # the video toolkit (hyperframes, capcut, `claude --video`) lives in pekingese-showdown, read in place the same way
+  # the video toolkit (hyperframes, capcut, the video-* tools) lives in pekingese-showdown, read in place the same way
   ++ (if builtins.pathExists videoModule then [ videoModule ] else [ ]);
 
   warnings = pkgs.lib.optional (dotfilesDirectory != "" && !(builtins ? currentSystem))
     "pure evaluation skips private/ - pass --impure if it exists"
   ++ pkgs.lib.optional (pkgs.stdenv.isLinux && builtins ? currentSystem && !builtins.pathExists videoModule)
-    "no video toolkit at ${videoModule} - claude --video and the video-* tools are gone"
+    "no video toolkit at ${videoModule} - the video-* tools are gone"
   ++ pkgs.lib.optional (builtins ? currentSystem && !builtins.pathExists usagebarForkDir)
     "no usagebar fork at ${usagebarForkDir} - clone it there for the herdr Agent Usage plugin";
 
@@ -119,6 +119,7 @@ in
     tree-sitter # nvim-treesitter's main branch needs >= 0.26.1, the stable channel has 0.25
     lazygit
     gdu
+    dust
     bottom
 
     # Java / Scala

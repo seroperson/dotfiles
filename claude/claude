@@ -13,13 +13,6 @@ export CLAUDISH_ENABLED="${CLAUDISH_ENABLED:-0}"
 # replace-mode rewrites have no built-in marker, so the custom prompt adds one;
 # if the file is missing the plugin silently falls back to its default prompt
 export CLAUDISH_PROMPT_FILE="$HOME/.claude/claudish-prompt.txt"
-# --capcut and --video are ours, not claude's: only sessions started with them pay
-# for those skills. The video plugin folder already holds capcut-cli
-if (( ${argv[(Ie)--video]} )); then
-  argv=(--plugin-dir "$HOME/.local/share/video-guru/plugins" "${(@)${(@)argv:#--video}:#--capcut}")
-elif (( ${argv[(Ie)--capcut]} )); then
-  argv=(--plugin-dir "$HOME/.local/share/capcut-cli" "${(@)argv:#--capcut}")
-fi
 for (( i = 1; i <= $#; i++ )); do
   [[ ${argv[i]} == -- ]] && break
   if [[ ${argv[i]} == --codex ]]; then
