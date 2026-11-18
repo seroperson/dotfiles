@@ -243,6 +243,14 @@ def busy_in_background(w):
     return w["kind"] == "claude" and bool(BACKGROUND_RE.search(screen(w["pane"], 6, "visible")))
 
 
+def paste_attempted(session, text, directory):
+    """whether the relay record shows a paste went out; a missing record was never sent"""
+    try:
+        return submission.pasted(json.loads(submission.relay_path(session, text, directory).read_text()))
+    except (OSError, ValueError):
+        return False
+
+
 def report_state(w):
     report = Path(w["report"]) if w.get("report") else None
     if not report or not report.exists():
@@ -569,6 +577,8 @@ def cmd_send(args):
         return send_note(root, args.name, w, brief_src, args)
     if w.get("state") == "unconfirmed" and not args.force:
         raise Fail(f"the last send to {args.name} is unconfirmed; herd read it, then send --retry or --force")
+    if w.get("state") == "undelivered" and not args.force:
+        raise Fail(f"nothing was delivered to {args.name}; herd read it, then send --retry or --force")
     agent = resolve(root, args.name, w)
     if not agent:
         raise Fail(f"{args.name} is not running (herd status)", EXIT["gone"])
@@ -604,6 +614,8 @@ def send_note(root, name, w, src, args):
         raise Fail(f"nothing was sent to {name} yet; a note amends the task it is working on")
     if w.get("state") == "unconfirmed" and not args.force:
         raise Fail(f"the last send to {name} is unconfirmed; herd read it, then send --retry or --force")
+    if w.get("state") == "undelivered" and not args.force:
+        raise Fail(f"nothing was delivered to {name}; herd read it, then send --retry or --force")
     agent = resolve(root, name, w)
     if not agent:
         raise Fail(f"{name} is not running (herd status)", EXIT["gone"])
@@ -638,9 +650,12 @@ def deliver_note(root, name, w, k, note, recover_only=False, submit=None):
     if report.is_file():
         report.chmod(report.stat().st_mode | 0o200)  # a landed report is read-only, so reopen it
     session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
+    relay = STATE_HOME.parent / "god-relay"
+    # a note refused before any paste has no receipt to recover; the retry is a normal delivery
+    recover = recover_only and paste_attempted(session, line, relay)
     try:
-        result = (submit or submission.submit)(herdr, session, line, STATE_HOME.parent / "god-relay",
-                                               recover_only=recover_only, agent_kind=w.get("kind"))
+        result = (submit or submission.submit)(herdr, session, line, relay,
+                                               recover_only=recover, agent_kind=w.get("kind"))
     except (HerdrError, submission.Unconfirmed, OSError) as error:
         result = {"state": "unconfirmed", "next": str(error)}
     if result["state"] not in submission.ACCEPTED:
@@ -685,14 +700,19 @@ def deliver(root, name, w):
     line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
     # opencode agents expose no session id to herdr; the pane is the session key
     session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
+    relay = STATE_HOME.parent / "god-relay"
     try:
-        result = submission.submit(herdr, session, line, STATE_HOME.parent / "god-relay",
+        result = submission.submit(herdr, session, line, relay,
                                    recover_only=w.get("state") == "unconfirmed", agent_kind=w.get("kind"))
     except (HerdrError, submission.Unconfirmed, OSError) as error:
         result = {"state": "unconfirmed", "next": str(error)}
     if result["state"] not in submission.ACCEPTED:
-        update(root, name, state="unconfirmed")
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
+        state = "unconfirmed" if paste_attempted(session, line, relay) else "undelivered"
+        update(root, name, state=state)
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} {state}")
+        if state == "undelivered":
+            raise Fail(f"nothing was sent to {name}; {result.get('next')}. Deliver it with herd send {name} --retry",
+                       EXIT["unconfirmed"])
         raise Fail(f"delivery unconfirmed; {result.get('next')}. Recheck with herd send {name} --retry; it will not paste again",
                    EXIT["unconfirmed"])
     update(root, name, state="working")
@@ -703,7 +723,7 @@ def deliver(root, name, w):
 
 
 def retry_send(root, name, w):
-    if w.get("state") != "unconfirmed":
+    if w.get("state") not in ("unconfirmed", "undelivered"):
         raise Fail(f"nothing unconfirmed to retry for {name}")
     deliver(root, name, w)
 
@@ -1219,6 +1239,20 @@ def self_test():
     check("opencode typed text over bare bars reads as a draft",
           submission.opencode_composer(done_draft) == "fix the flaky test Build auto · GLM-5.3-Flash Z.AI Coding Plan")
     check("opencode no box at all reads as unknown", submission.opencode_composer(["hello", "world"]) is None)
+    pi_screen = (SKILL_DIR / "fixtures/pi-composer-empty.txt").read_text().splitlines()
+    check("pi empty composer reads as empty",
+          submission.composer(lambda *a, **k: "\n".join(pi_screen), {"agent": "pi", "pane_id": "p1"}) == "")
+    noisy = (SKILL_DIR / "fixtures/pi-composer-after-output.txt").read_text().splitlines()
+    check("pi empty composer after heavy output still reads as empty",
+          submission.composer(lambda *a, **k: "\n".join(noisy), {"agent": "pi", "pane_id": "p1"}) == "")
+    rules = [i for i, line in enumerate(pi_screen[:-1]) if re.match(r"^\s*[─━═]{3}", line)]
+    pi_draft = "\n".join(pi_screen[:rules[-2] + 1] + ["  fix the flaky test"] + pi_screen[rules[-1]:])
+    check("pi draft composer reads the typed line",
+          submission.composer(lambda *a, **k: pi_draft, {"agent": "pi", "pane_id": "p1"}) == "fix the flaky test")
+    check("pi screen with no box reads as unknown",
+          submission.composer(lambda *a, **k: "hello\nworld", {"agent": "pi", "pane_id": "p1"}) is None)
+    check("pi screen with a single rule reads as unknown",
+          submission.composer(lambda *a, **k: "a\n─────\nb", {"agent": "pi", "pane_id": "p1"}) is None)
     with tempfile.TemporaryDirectory() as odb:
         import sqlite3
         os.environ["OPENCODE_DATA_DIR"] = odb
@@ -1522,6 +1556,12 @@ def self_test():
             finally:
                 globals()["resolve"] = saved_resolve
             check("a plain send to a working worker names --note", "--note" in busy and "working" in busy)
+            try:
+                retry_send(root, "re-send", {"state": "done"})
+                retry_refused = False
+            except Fail:
+                retry_refused = True
+            check("retry refuses a worker with nothing unconfirmed or undelivered", retry_refused)
 
             (STATE_HOME / ".git" / "index.lock").write_text("")
             err = io.StringIO()

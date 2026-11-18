@@ -71,11 +71,24 @@ def opencode_composer(lines):
     return " ".join(content) if content else ""
 
 
+def pi_composer(lines):
+    """draft text from a pi TUI screen: the input box is the block between the
+    last two rule lines above the status line; only blank lines in the box mean
+    an empty composer, typed text means a draft, None means there is no box"""
+    rules = [i for i, line in enumerate(lines[:-1]) if re.match(r"^\s*[─━═]{3}", line)]
+    if len(rules) < 2:
+        return None
+    content = [line.strip() for line in lines[rules[-2] + 1:rules[-1]] if line.strip()]
+    return " ".join(content) if content else ""
+
+
 def composer(call, agent):
     text = call("agent", "read", agent["pane_id"], "--source", "visible", "--lines", "80", parse=False, timeout=5)
     lines = text.splitlines()
     if agent.get("agent") == "opencode":
         return opencode_composer(lines)
+    if agent.get("agent") == "pi":
+        return pi_composer(lines)
     indexes = [i for i, line in enumerate(lines) if re.match(r"^\s*[›❯](?: |$)", line)]
     if not indexes:
         return None
@@ -222,6 +235,16 @@ def receipt(call, record, text):
                     continue
 
 
+def relay_path(session, text, directory):
+    key = hashlib.sha256((session + "\0" + text).encode()).hexdigest()
+    return directory / f"{key}.json"
+
+
+def pasted(record):
+    """whether a paste went out: the transport or the queue baseline got recorded"""
+    return record.get("transport") is not None or record.get("queue_ids") is not None
+
+
 def save(path, record):
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(record, indent=2) + "\n")
@@ -271,15 +294,15 @@ def wait_receipt(call, record, text):
 def submit(call, session, text, directory, recover_only=False, agent_kind=None):
     if not session or not text.strip():
         raise Unconfirmed("an exact session ID and a non-empty message are required")
-    key = hashlib.sha256((session + "\0" + text).encode()).hexdigest()
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{key}.json"
+    path = relay_path(session, text, directory)
     with (directory / (hashlib.sha256(session.encode()).hexdigest() + ".lock")).open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         record = json.loads(path.read_text()) if path.exists() else {}
         agent = locate(call, session, record.get("identity"), agent_kind)
         record.update(identity=identity(agent), pane=agent["pane_id"], receipt=str(path))
-        if recover_only and not record.get("attempted"):
+        attempted_before = bool(record.get("attempted"))
+        if recover_only and not attempted_before:
             record.update(attempted=True, state="unconfirmed", started_working=agent["agent_status"] == "working")
         found = receipt(call, record, text) if record.get("attempted") else None
         if found:
@@ -287,6 +310,9 @@ def submit(call, session, text, directory, recover_only=False, agent_kind=None):
         if record.get("state") in ACCEPTED:
             save(path, record)
             return record
+        if attempted_before and not pasted(record):
+            # a recover_only marking alone never pasted, so this send may still go out
+            record.update(attempted=False)
         status = agent["agent_status"]
         draft = composer(call, agent)
         if not record.get("attempted"):

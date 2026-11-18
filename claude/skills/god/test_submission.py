@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import tempfile
@@ -221,6 +222,20 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.transport.prompts, [])
         self.assertEqual(len(self.transport.keys), 1)
 
+    def test_retry_after_prepaste_refusal_pastes_once(self):
+        # a record only recover_only marked: attempted, but no transport and no queue_ids
+        path = submission.relay_path("session-a", "Read /tmp/unique-task-1.md", self.root / "receipts")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"attempted": True, "state": "unconfirmed", "started_working": False}))
+        self.assertEqual(self.send(recover_only=True)["state"], "submitted")
+        self.assertEqual(len(self.transport.prompts), 1)
+
+    def test_retry_never_pastes_after_attempted_paste(self):
+        self.transport.mode = "stalled"
+        self.send()
+        self.assertEqual(self.send(recover_only=True)["state"], "unconfirmed")
+        self.assertEqual((len(self.transport.prompts), len(self.transport.keys)), (1, 0))
+
     def test_session_replacement_aborts_recovery(self):
         self.transport.mode = "pending"
         original = self.transport.__call__
@@ -256,6 +271,24 @@ class SubmissionTests(unittest.TestCase):
             self.assertEqual(len(self.transport.prompts), 1)
             self.assertTrue(commit.called)
             self.assertTrue(all(call.kwargs["state"] == "unconfirmed" for call in update.call_args_list))
+
+    def test_prepaste_refusal_is_undelivered_and_retry_delivers(self):
+        w = {"session": "session-a", "brief": "/tmp/unique-task-1.md", "seq": 1, "report": "/tmp/report.md",
+             "state": "sending"}
+        self.transport.draft = "A human draft"
+        with patch.object(herd, "herdr", self.transport), patch.object(herd, "STATE_HOME", self.root / "god"), \
+                patch.object(herd, "auto_commit"), patch.object(herd, "update") as update:
+            with self.assertRaises(herd.Fail) as raised:
+                herd.deliver(self.root, "worker", w)
+            self.assertEqual(raised.exception.code, 75)
+            self.assertIn("no input sent", str(raised.exception))
+            self.assertEqual(update.call_args.kwargs["state"], "undelivered")
+            self.transport.draft = ""
+            w["state"] = "undelivered"
+            herd.deliver(self.root, "worker", w)
+            self.assertEqual(update.call_args.kwargs["state"], "working")
+        self.assertEqual(len(self.transport.prompts), 1)
+        self.assertEqual(self.transport.keys, [])
 
     def test_managed_alias_reuse_does_not_retarget_a_moved_session(self):
         wrong = {**self.transport.agent, "pane_id": "old-pane", "name": "worker",
@@ -362,6 +395,56 @@ class OMPTests(unittest.TestCase):
         with self.assertRaises(submission.Unconfirmed):
             self.send()
         self.assertEqual((self.transport.prompts, self.transport.keys), ([], []))
+
+class PITransport(Transport):
+    def __init__(self, root):
+        super().__init__(root)
+        self.agent.update(agent="pi", agent_session={"agent": "pi", "kind": "path", "value": str(self.path)})
+        self.screen = (HERE / "fixtures/pi-composer-empty.txt").read_text()
+
+    def append(self, text):
+        event = {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+        with self.path.open("a") as stream:
+            stream.write(json.dumps(event) + "\n")
+
+    def with_draft(self, draft):
+        lines = self.screen.splitlines()
+        rules = [i for i, line in enumerate(lines[:-1]) if re.match(r"^\s*[─━═]{3}", line)]
+        return "\n".join(lines[:rules[-2] + 1] + [f"  {draft}"] + lines[rules[-1]:])
+
+    def __call__(self, *args, **kwargs):
+        if args[:2] == ("agent", "read"):
+            return self.screen if not self.draft else self.with_draft(self.draft)
+        return super().__call__(*args, **kwargs)
+
+
+class PITests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        env = patch.dict(os.environ, {"CODEX_HOME": str(self.root)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.transport = PITransport(self.root)
+        wait = patch.object(submission, "wait_receipt", side_effect=lambda call, record, text: submission.receipt(call, record, text))
+        wait.start()
+        self.addCleanup(wait.stop)
+
+    def send(self, text="Read /tmp/unique-task-1.md", **kwargs):
+        return submission.submit(self.transport, str(self.transport.path), text, self.root / "receipts", **kwargs)
+
+    def test_pi_empty_composer_pastes_once(self):
+        self.assertEqual(self.send()["state"], "submitted")
+        self.assertEqual(self.send()["state"], "submitted")
+        self.assertEqual(len(self.transport.prompts), 1)
+        self.assertEqual(self.transport.keys, [])
+
+    def test_pi_draft_composer_is_never_pasted_over(self):
+        self.transport.draft = "The owner's unrelated draft"
+        with self.assertRaises(submission.Unconfirmed):
+            self.send()
+        self.assertEqual(self.transport.prompts, [])
 
 
 if __name__ == "__main__":
