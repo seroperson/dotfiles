@@ -35,7 +35,8 @@ and codex profiles must pin `--model`), `Max` caps live workers of that profile 
 | a lookup or question answerable within one turn | - | inline: god or its Agent tool | - |
 | pekingese-cluster change (claude only: infra stays off third-party providers; a brief to any non-claude worker names `~/Development/pekingese/pekingese-cluster` as off limits, since a pi reviewer read it "for consistency" on 2026-11-12) | opus | worktree named after the showdown one (cluster card), `--env KUBECONFIG=/dev/null` | user |
 | reverse engineering, e.g. hunt-re static RE on one target dir (owner, 2026-11-11: "Use oczen (RE work) agents") | pi | tab in `~/hunt-re`, writes; a second writer on another target needs `herd send --force` | - |
-| architecture or design decision, ambiguous bug, perf investigation | astra | tab, read-only | - |
+| architecture or design decision, the plan of a task | - | inline: the god plans it (SKILL.md, Planning) | - |
+| ambiguous bug, perf investigation (facts for the god's plan) | astra | tab, read-only | - |
 | hard or cross-cutting change that needs design thinking | astra | worktree | sol |
 | UI work in pekingese-showdown (brief names the `ui-design` skill) | sol | worktree | sol |
 | review of a diff, or a worker's report checked against its evidence | sol | tab, read-only | - |
