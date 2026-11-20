@@ -10,6 +10,7 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
+import { executionCwd } from "./lib/execution-cwd.ts";
 
 const ATUIN_AUTHOR = "pi";
 const ATUIN_TIMEOUT_MS = 10_000;
@@ -83,17 +84,9 @@ function exitCodeFromResult(result: unknown, isError: boolean): number {
 	return 1;
 }
 
-function executionCwd(pi: ExtensionAPI, ctx: ExtensionContext): string {
-	const req: { sessionManager?: unknown; result?: { cwd: string } } = {
-		sessionManager: ctx.sessionManager,
-	};
-	pi.events?.emit("pi-change-working-dir:resolve-execution-cwd", req);
-	return req.result?.cwd ?? ctx.cwd;
-}
-
 export default function atuinPiExtension(pi: ExtensionAPI) {
 	// Atuin history IDs for in-flight bash tool calls, keyed by tool call ID
-	const pending = new Map<string, string>();
+	const pending = new Map<string, { id: string; cwd: string }>();
 
 	// Observe bash executions through events instead of registering a bash
 	// tool: registering one conflicts with other extensions that provide
@@ -106,17 +99,23 @@ export default function atuinPiExtension(pi: ExtensionAPI) {
 		const command = (event.input as { command?: unknown }).command;
 		if (typeof command !== "string" || command.length === 0) return;
 
-		const historyId = await startHistory(pi, executionCwd(pi, ctx), command);
-		if (historyId) pending.set(event.toolCallId, historyId);
+		let cwd: string;
+		try {
+			cwd = executionCwd(pi, ctx, event.input);
+		} catch {
+			return;
+		}
+		const historyId = await startHistory(pi, cwd, command);
+		if (historyId) pending.set(event.toolCallId, { id: historyId, cwd });
 	});
 
 	// tool_execution_end also fires when another extension blocks the call,
 	// unlike tool_result, so entries started above are always closed.
-	pi.on("tool_execution_end", async (event, ctx: ExtensionContext) => {
+	pi.on("tool_execution_end", async (event) => {
 		const historyId = pending.get(event.toolCallId);
 		if (!historyId) return;
 		pending.delete(event.toolCallId);
 
-		await endHistory(pi, executionCwd(pi, ctx), historyId, exitCodeFromResult(event.result, event.isError));
+		await endHistory(pi, historyId.cwd, historyId.id, exitCodeFromResult(event.result, event.isError));
 	});
 }

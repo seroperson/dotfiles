@@ -10,7 +10,7 @@ type Guard = { argv: string[]; timeout: number; failClosed?: boolean }
 
 const SHELL_GUARDS: Guard[] = [
   // fails closed like pi/extensions/dcg-guard.ts, the rest fail open
-  { argv: [join(HOOKS, "dcg-guard.sh")], timeout: 10_000, failClosed: true },
+  { argv: [join(HOOKS, "dcg-guard.sh"), "--native-dir"], timeout: 10_000, failClosed: true },
   { argv: [join(HOOKS, "no-sleep.sh")], timeout: 5_000 },
   { argv: [join(HOOKS, "no-path-flake.sh")], timeout: 5_000 },
   { argv: [join(HOOKS, "bg-chain-guard.sh")], timeout: 5_000 },
@@ -49,10 +49,10 @@ async function firstDeny(guards: Guard[], payload: object, cwd: string) {
   return reasons.find(Boolean)
 }
 
-async function rtkRewrite(command: string) {
+async function rtkRewrite(command: string, cwd: string) {
   // rtk's resolver stops at the first newline, so multi-line scripts pass through like in the Claude hook
   if (command.includes("\n")) return undefined
-  const { ok, stdout } = await run(["rtk", "hook", "check", command], "", process.cwd(), 2_000)
+  const { ok, stdout } = await run(["rtk", "hook", "check", command], "", cwd, 2_000)
   return ok ? stdout.trim() || undefined : undefined
 }
 
@@ -84,7 +84,7 @@ export default Plugin.define({
         const cwd = resolve(base, typeof input.workdir === "string" ? input.workdir : ".")
         const reason = await firstDeny(SHELL_GUARDS, { tool_name: "Bash", tool_input: { command }, cwd }, cwd)
         if (reason) throw new Error(reason)
-        const rewritten = await rtkRewrite(command)
+        const rewritten = await rtkRewrite(command, cwd)
         const ran = rewritten ?? command
         if (rewritten && rewritten !== command) event.input = { ...input, command: rewritten }
         const id = await atuin(["history", "start", "--author", "opencode", "--author-kind", "agent", "--", ran], cwd)

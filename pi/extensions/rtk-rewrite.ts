@@ -14,12 +14,13 @@
 
 import { execFile } from "node:child_process";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { executionCwd } from "./lib/execution-cwd.ts";
 
 const TIMEOUT_MS = 2000;
 
-function resolve(command: string): Promise<string | undefined> {
+function resolve(command: string, cwd: string): Promise<string | undefined> {
 	return new Promise((done) => {
-		execFile("rtk", ["hook", "check", command], { timeout: TIMEOUT_MS }, (error, stdout) => {
+		execFile("rtk", ["hook", "check", command], { cwd, timeout: TIMEOUT_MS }, (error, stdout) => {
 			// exit 0 + stdout = the rewritten command; exit 1 = "No rewrite for:"
 			done(error ? undefined : stdout.trim() || undefined);
 		});
@@ -27,12 +28,18 @@ function resolve(command: string): Promise<string | undefined> {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.on("tool_call", async (event) => {
+	pi.on("tool_call", async (event, ctx) => {
 		// duck-typed: event.input is { command } for the bash tool
 		if (event.toolName !== "bash") return;
 		const original = event.input.command as string;
 		if (!original?.trim() || original.includes("\n")) return;
-		const rewritten = await resolve(original);
+		let cwd: string;
+		try {
+			cwd = executionCwd(pi, ctx, event.input);
+		} catch {
+			return;
+		}
+		const rewritten = await resolve(original, cwd);
 		if (rewritten && rewritten !== original) {
 			event.input.command = rewritten;
 		}
