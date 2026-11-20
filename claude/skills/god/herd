@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -245,6 +246,8 @@ def busy_in_background(w):
 
 def paste_attempted(session, text, directory):
     """whether the relay record shows a paste went out; a missing record was never sent"""
+    if not session:
+        return False
     try:
         return submission.pasted(json.loads(submission.relay_path(session, text, directory).read_text()))
     except (OSError, ValueError):
@@ -410,6 +413,7 @@ def cmd_init(args):
     for p in problems:
         print(f"routing problem: {p}")
     print_status(root, show_unmanaged=False)
+    print_check(root)
 
 
 def cmd_spawn(args):
@@ -555,6 +559,8 @@ Rules for this task, from the orchestrator:
   channel is the report file
 - Keep fan-out small: at most 3 subagents, no workflows
 - {commit}
+- Name every background job you leave running as `pid <n>` with its log path, in your status line
+  or under Verification, so the god's fleet check finds it
 - Never push, tag, open PRs or MRs, run gh/glab write commands, or change anything remote
 """
 
@@ -700,6 +706,19 @@ def deliver(root, name, w):
     line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
     # opencode agents expose no session id to herdr; the pane is the session key
     session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
+    if not session:
+        # a fresh TUI reports its session id a moment after spawn; pick it up at delivery time
+        try:
+            session = ((agent_get(w["pane"]) or {}).get("agent_session") or {}).get("value")
+        except HerdrError:
+            session = None
+        if session:
+            update(root, name, session=session)
+    if not session and w.get("kind") == "codex":
+        agent = agent_get(w["pane"])
+        if agent is None:
+            raise Fail(f"{name} is not running (herd status)", EXIT["gone"])
+        return deliver_first_prompt(root, name, w, line, agent)
     relay = STATE_HOME.parent / "god-relay"
     try:
         result = submission.submit(herdr, session, line, relay,
@@ -722,10 +741,195 @@ def deliver(root, name, w):
          "next": f"herd wait {name}  (Bash run_in_background)"})
 
 
+def codex_session(pane, tries=50):
+    """the session id herdr reports for the pane's codex, once its first message made a thread"""
+    agent = agent_get(pane) or {}
+    for _ in range(tries):
+        value = (agent.get("agent_session") or {}).get("value")
+        if value:
+            return value, agent
+        time.sleep(0.1)
+        agent = agent_get(pane) or {}
+    return None, agent
+
+
+def deliver_first_prompt(root, name, w, line, agent):
+    """a fresh codex creates its thread only on its first user message, so herdr reports no session
+    and submit() has nothing to locate; restart it with the line as codex's positional first
+    prompt, then record the session herdr reports"""
+    kind = w.get("kind") or agent["agent"]
+    profile = load_profiles().get(w.get("profile") or "")
+
+    def nothing_sent(message, code=EXIT["unconfirmed"]):
+        update(root, name, state="undelivered")
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} undelivered")
+        return Fail(f"nothing was sent to {name}; {message}", code)
+
+    if kind != "codex" or not profile or profile["kind"] != kind:
+        raise nothing_sent(f"it has no session yet and no {kind} profile to start it with; deliver by hand")
+    if agent["agent_status"] not in SETTLED or agent.get("focused"):
+        raise nothing_sent(f"it is {agent['agent_status']} or focused with no session yet; herd read {name} first",
+                           EXIT["human"] if agent.get("focused") else EXIT["unconfirmed"])
+    binary = KIND_BINARIES[kind]
+    pids = worker_pids(name, binary, w["pane"])
+    if len(pids) != 1:
+        raise nothing_sent(f"{len(pids)} {binary} processes found; deliver by hand")
+    if not terminate(pids[0]):
+        raise nothing_sent(f"the old {binary} process {pids[0]} ignored SIGTERM; deliver by hand")
+    if not wait_agent_released(w["pane"]):
+        raise nothing_sent(f"herdr still lists an agent in pane {w['pane']}; deliver by hand")
+    try:
+        herdr("agent", "start", name, "--kind", kind, "--pane", w["pane"],
+              "--timeout", "120000", "--", *profile["args"], line)
+    except HerdrError as error:
+        # a fresh codex often works its first prompt before herdr sees it ready
+        if error.code not in ("agent_not_ready", "timeout"):
+            raise Fail(f"agent start failed: {error}") from error
+    session, live = codex_session(w["pane"])
+    if not session:
+        update(root, name, state="unconfirmed")
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
+        raise Fail(f"delivery unconfirmed; {name} started without a session. herd read {name}, do not paste again",
+                   EXIT["unconfirmed"])
+    update(root, name, session=session, started_working=True)
+    found = None
+    for _ in range(20):
+        found = submission.receipt(herdr, {"identity": submission.identity(live), "pane": w["pane"]}, line)
+        if found:
+            break
+        time.sleep(0.5)
+    if not found:
+        update(root, name, state="unconfirmed")
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
+        raise Fail(f"delivery unconfirmed; the line is not in {name}'s rollout yet. herd read {name}, and do not paste again",
+                   EXIT["unconfirmed"])
+    update(root, name, state="working")
+    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered")
+    out({"name": name, "seq": w["seq"], "report": w["report"], "delivery": found[0],
+         "evidence": found[1], "session": session,
+         "next": f"herd wait {name}  (Bash run_in_background)"})
+
+
 def retry_send(root, name, w):
     if w.get("state") not in ("unconfirmed", "undelivered"):
         raise Fail(f"nothing unconfirmed to retry for {name}")
     deliver(root, name, w)
+
+
+RESUME_ARGS = {"pi": ["--session"], "claude": ["--resume"], "codex": ["resume"]}
+KIND_BINARIES = {"claude": "claude", "codex": "codex", "pi": "pi", "omp": "omp"}
+
+
+def resume_args(kind, session):
+    """argv resuming session non-interactively, None when the kind has no such flag"""
+    if kind == "omp":
+        return [f"--resume={session}"]
+    return RESUME_ARGS[kind] + [session] if kind in RESUME_ARGS else None
+
+
+def worker_pids(name, binary, pane=None, session=None, proc=None):
+    """pids of the worker's processes of binary: those carrying HERD_WORKER=name,
+    else, with pane and session given, those whose environ carries
+    HERDR_PANE_ID=pane and whose command line holds the session path"""
+    def scan(match):
+        found = []
+        for entry in (proc or Path("/proc")).iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if (entry / "comm").read_text().strip() != binary:
+                    continue
+                if not match(entry):
+                    continue
+            except OSError:
+                continue
+            found.append(int(entry.name))
+        return sorted(found)
+
+    found = scan(lambda entry: f"HERD_WORKER={name}".encode() + b"\x00" in (entry / "environ").read_bytes())
+    if found or not (pane and session):
+        return found
+    return scan(lambda entry: f"HERDR_PANE_ID={pane}".encode() + b"\x00" in (entry / "environ").read_bytes()
+                and session.encode() in (entry / "cmdline").read_bytes())
+
+
+def terminate(pid):
+    """True once pid is gone after SIGTERM, False when it survives the wait"""
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def wait_agent_released(pane, seconds=10):
+    """True once herdr no longer lists an agent in the pane; herdr drops the agent
+    a moment after the process exits, and starting earlier fails agent_name_taken"""
+    for _ in range(seconds * 10):
+        try:
+            if agent_get(pane) is None:
+                return True
+        except HerdrError:
+            pass
+        time.sleep(0.1)
+    return False
+
+
+def cmd_restart(args):
+    root = god_root()
+    require_god(root)
+    w = worker(root, args.name)
+    agent = agent_get(w["pane"])
+    if agent is None:
+        raise Fail(f"{args.name} is not running (herd status)", EXIT["gone"])
+    session = w.get("session") or ((agent.get("agent_session") or {}).get("value"))
+    if not session:
+        raise Fail(f"{args.name} has no session to resume; spawn a fresh worker instead")
+    kind = w.get("kind") or agent["agent"]
+    profiles = load_profiles()
+    name = args.profile or w.get("profile") or kind
+    if name not in profiles:
+        raise Fail(f"unknown profile {name}; known: {', '.join(profiles)}")
+    profile = profiles[name]
+    if profile["kind"] != kind:
+        raise Fail(f"profile {name} runs {profile['kind']}, but {args.name} is a {kind} worker; "
+                   "a kind change needs a fresh worker (herd spawn)")
+    status = agent["agent_status"]
+    if status not in SETTLED and not args.force:
+        raise Fail(f"{args.name} is {status}; --force to restart anyway")
+    if agent.get("focused") and not args.force:
+        raise Fail(f"the user is looking at {args.name}; ask before restarting (--force)", EXIT["human"])
+    resume = resume_args(kind, session)
+    if resume is None:
+        raise Fail(f"herd cannot resume a {kind} session non-interactively; restart it by hand")
+    native = profile["args"] + resume + (CLAUDE_WORKER_ARGS if kind == "claude" else [])
+    binary = KIND_BINARIES[kind]
+    pids = worker_pids(args.name, binary, w["pane"], session)
+    if not pids:
+        raise Fail(f"no {binary} process found for {args.name}: neither HERD_WORKER={args.name} nor "
+                   f"pane {w['pane']} with the session in its command line; restart it by hand")
+    if len(pids) > 1:
+        raise Fail(f"{len(pids)} {binary} processes match {args.name} in pane {w['pane']}; restart it by hand")
+    if not terminate(pids[0]):
+        raise Fail(f"the old {binary} process {pids[0]} ignored SIGTERM; restart {args.name} by hand")
+    if not wait_agent_released(w["pane"]):
+        raise Fail(f"herdr still lists an agent in pane {w['pane']}; restart {args.name} by hand")
+    try:
+        herdr("agent", "start", args.name, "--kind", kind, "--pane", w["pane"],
+              "--timeout", str(args.timeout * 1000), "--", *native)
+    except HerdrError as error:
+        raise Fail(f"the pane is left without an agent: {error}") from error
+    fresh = ((agent_get(w["pane"]) or {}).get("agent_session") or {}).get("value")
+    if fresh != session:
+        raise Fail(f"the pane no longer runs session {session} after the start; the resume failed - "
+                   "inspect the pane by hand")
+    update(root, args.name, profile=name)
+    auto_commit(root, f"{slug(root.name)}: restart {args.name}")
+    out({"name": args.name, "profile": name, "pane": w["pane"], "session": fresh,
+         "next": f"the armed herd wait {args.name} keeps watching this pane and session"})
 
 
 def retry_note(root, name, w):
@@ -915,6 +1119,8 @@ def print_status(root, show_unmanaged):
         a = live.get(w["pane"])
         complete, line = report_state(w)
         rep = "-" if complete is None else (line.replace("Status:", "").strip()[:30] if complete else "partial")
+        if w.get("state") in ("undelivered", "unconfirmed"):
+            rep = w["state"]
         watched = watcher_pid(state_dir(root) / "watch" / f"{name}.lock")
         rows.append((name + (" (restored)" if w.get("restored") else ""), w.get("profile", w["kind"]),
                      a["agent_status"] if a else "gone", "focused" if a and a.get("focused") else "",
@@ -943,6 +1149,295 @@ def print_table(rows):
     for r in rows:
         print("  ".join(str(c).ljust(widths[i]) for i, c in enumerate(r)).rstrip())
 
+
+WATCH_DEFAULTS = {"disk_warn_gb": 40, "disk_action_gb": 20, "mem_warn_gb": 4, "holder_quiet_s": 3600,
+                  "settled_no_report_s": 1200, "working_long_s": 14400}
+
+
+def watch_path(root):
+    return state_dir(root) / "jobwatch.json"
+
+
+def load_watch(root):
+    path = watch_path(root)
+    data = json.loads(path.read_text()) if path.exists() else {}
+    for key in ("jobs", "seen", "parked"):
+        data.setdefault(key, {})
+    cfg = data.setdefault("config", {})
+    for key, value in WATCH_DEFAULTS.items():
+        cfg.setdefault(key, value)
+    cfg.setdefault("disk", str(root))
+    cfg.setdefault("ledger", str(state_dir(root) / "ledger.json"))
+    return data
+
+
+def watched_jobs(data):
+    """job records without last_alive, which every run refreshes"""
+    return {pid: {k: v for k, v in entry.items() if k != "last_alive"}
+            for pid, entry in (data.get("jobs") or {}).items()}
+
+
+def save_watch(root, data):
+    """persist only a real change, so a steady-state check never rewrites the file"""
+    path = watch_path(root)
+    old = json.loads(path.read_text()) if path.exists() else {}
+    if {**old, "jobs": watched_jobs(old)} == {**data, "jobs": watched_jobs(data)}:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    tmp.replace(path)
+    return True
+
+
+class Procs:
+    def __init__(self, root=Path("/proc")):
+        self.root = root
+
+    def start(self, pid):
+        try:
+            return (self.root / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        except (OSError, IndexError):
+            return None
+
+    def cmdline(self, pid):
+        try:
+            return (self.root / str(pid) / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            return ""
+
+    def log(self, pid):
+        try:
+            return os.readlink(self.root / str(pid) / "fd/1")
+        except OSError:
+            return None
+
+
+def lock_jobs(tool):
+    """holders and waiters from the project's optional heavy-lock tool"""
+    if not tool:
+        return []
+    try:
+        out = subprocess.run([sys.executable, str(tool), "--status"], capture_output=True, text=True,
+                             timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    jobs = []
+    for line in out.splitlines():
+        m = re.match(r"holder: pid (\d+) since \S+ \((\d+)s\)", line)
+        if m:
+            jobs.append({"pid": m.group(1), "role": "holder", "ticket": None, "age": int(m.group(2))})
+        m = re.match(r"\s*\d+\. ticket (\d+) pid (\d+) waiting (\d+)s", line)
+        if m:
+            jobs.append({"pid": m.group(2), "role": "waiting", "ticket": m.group(1), "age": int(m.group(3))})
+    return jobs
+
+
+def fleet(root):
+    """name -> the STATUS and WATCH columns herd status prints"""
+    agents = {a["pane_id"]: a for a in herdr("agent", "list")["agents"]}
+    out = {}
+    for name, w in read_ledger(root)["workers"].items():
+        agent = agents.get(w["pane"])
+        out[name] = {"STATUS": agent["agent_status"] if agent else "gone",
+                     "WATCH": "armed" if watcher_pid(state_dir(root) / "watch" / f"{name}.lock") else "-"}
+    return out
+
+
+def worker_for(cmd, slug_worker):
+    for slug, worker in (slug_worker or {}).items():
+        if f"/{slug}-unpacked" in cmd or f"{slug}/" in cmd:
+            return worker, slug
+    return None, None
+
+
+def track_jobs(data, procs, now):
+    cfg, jobs = data["config"], data["jobs"]
+    for job in lock_jobs(cfg.get("lock_tool")):
+        start = procs.start(job["pid"])
+        entry = jobs.get(job["pid"])
+        if entry is None or entry.get("start") != start:
+            worker, slug = worker_for(procs.cmdline(job["pid"]), cfg.get("slug_worker"))
+            entry = jobs[job["pid"]] = {"first_seen": now, "worker": worker, "slug": slug, "start": start}
+        entry.update(role=job["role"], last_alive=now, log=procs.log(job["pid"]) or entry.get("log"))
+        if job["ticket"]:
+            entry["ticket"] = job["ticket"]
+        if job["role"] == "holder" and not entry.get("held_since"):
+            entry["held_since"] = now - job["age"]
+    return jobs
+
+
+def last_line(path):
+    """the last non-empty line of a log, with ANSI colour removed"""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return ""
+    lines = [line for line in re.sub(r"\x1b\[[0-9;]*m", "", raw[-4096:].decode(errors="replace")).splitlines()
+             if line.strip()]
+    return lines[-1].strip()[:200] if lines else ""
+
+
+def report_text(led):
+    path = led.get("report")
+    try:
+        text = Path(path).read_text(errors="replace") if path else ""
+    except OSError:
+        text = ""
+    token = led.get("token") or "\0"
+    complete = bool(re.search(r"^" + re.escape(token) + r"\s*$", text, re.M))
+    return text, complete, text.split("\n", 1)[0][:200]
+
+
+def live_jobs(data, procs, name, text):
+    jobs = data["jobs"]
+    pids = {p for p, e in jobs.items()
+            if e.get("worker") == name and not e.get("handled") and procs.start(p) == e.get("start")}
+    pids |= {p for p in re.findall(r"\bpids?\W{0,4}(\d{3,8})", text) if procs.start(p)}
+    return sorted(pids)
+
+
+def check_items(root, data, panes, procs, now, free_gb, avail_gb):
+    """every open item of one fleet, in the god-check line kinds"""
+    cfg, jobs = data["config"], track_jobs(data, procs, now)
+    ledger = read_ledger(root)["workers"]
+    act, info = [], []
+    for pid, entry in sorted(jobs.items()):
+        if entry.get("handled") or procs.start(pid) == entry.get("start"):
+            if not entry.get("handled") and entry.get("role") == "holder" and entry.get("log"):
+                try:
+                    quiet = now - os.path.getmtime(entry["log"])
+                except OSError:
+                    quiet = 0
+                if quiet > cfg["holder_quiet_s"]:
+                    act.append(f"CHECK lock holder pid {pid} ({entry.get('slug')}) log silent "
+                               f"{int(quiet // 60)}m: {entry['log']}")
+            continue
+        if (ledger.get(entry.get("worker") or "", {}).get("sent") or 0) > entry.get("last_alive", 0):
+            entry["handled"] = now
+            continue
+        end = entry.get("last_alive", now)
+        if entry.get("log") and Path(entry["log"]).exists():
+            end = max(end, os.path.getmtime(entry["log"]))
+        act.append(f"ACTION job ended about {int((now - end) // 60)}m ago: pid {pid} ticket {entry.get('ticket')} "
+                   f"({entry.get('slug')}), last log line: {last_line(entry.get('log') or '')!r}, "
+                   f"log {entry.get('log')}: send {entry.get('worker')} its next round, "
+                   f"then herd check --handled {pid}")
+
+    finished = 0
+    for name, led in sorted(ledger.items()):
+        pane = panes.get(name, {}).get("STATUS", "?")
+        watch = panes.get(name, {}).get("WATCH", "?")
+        seq, state = led.get("seq") or 0, led.get("state")
+        text, complete, status = report_text(led)
+        age = now - (led.get("sent") or now)
+        parked = data["parked"].get(name)
+        if pane == "gone":
+            if not complete:
+                act.append(f"ACTION {name} pane gone with seq {seq} open: tell the owner, "
+                           "respawn only if the task still matters")
+            continue
+        if pane == "blocked":
+            act.append(f"ACTION {name} has a dialog or question on screen: herd read {name}")
+        if state in ("undelivered", "unconfirmed"):
+            if parked:
+                info.append(f"{name}: seq {seq} {state}, parked: {parked}")
+            else:
+                act.append(f"ACTION {name} seq {seq} {state} {int(age // 60)}m: "
+                           f"herd read {name}, then herd send {name} --retry")
+            continue
+        if complete:
+            if seq > data["seen"].get(name, 0):
+                act.append(f"REPORT {name} seq {seq} unread: {status} (herd check --ack {name} once acted on)")
+            elif status.startswith("Status: BLOCKED"):
+                live = live_jobs(data, procs, name, text)
+                if live:
+                    tickets = [f"t{jobs[p]['ticket']}" for p in live if p in jobs and jobs[p].get("ticket")]
+                    info.append(f"{name}: seq {seq} waits on job {','.join(live)} {' '.join(tickets)}".rstrip())
+                elif parked:
+                    info.append(f"{name}: seq {seq} parked: {parked}")
+                else:
+                    act.append(f"STUCK {name} idle {int(age // 60)}m after BLOCKED seq {seq} with no live job "
+                               f"and no next round: {status}")
+            else:
+                finished += 1
+            continue
+        if pane in ("idle", "done") and age > cfg["settled_no_report_s"]:
+            act.append(f"STUCK {name} settled with no report for seq {seq} "
+                       f"({int(age // 60)}m since send): herd read {name}")
+        elif age > cfg["working_long_s"]:
+            act.append(f"CHECK {name} working {int(age // 60)}m on seq {seq}: herd read {name}")
+        else:
+            info.append(f"{name}: seq {seq} {pane} {int(age // 60)}m, wait {watch}")
+
+    for pid in [p for p, e in jobs.items() if e.get("handled") and now - e["handled"] > 86400]:
+        del jobs[pid]
+
+    disk = cfg.get("disk") or str(root)
+    if free_gb < cfg["disk_action_gb"]:
+        act.append(f"ACTION {disk} {free_gb:.0f} GB free: trim, then retire finished run trees")
+    elif free_gb < cfg["disk_warn_gb"]:
+        act.append(f"WARN {disk} {free_gb:.0f} GB free")
+    if avail_gb < cfg["mem_warn_gb"]:
+        act.append(f"WARN memory available {avail_gb:.1f} GB")
+    return act, info, finished
+
+
+def memory_gb():
+    try:
+        return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 2**20
+    except (OSError, AttributeError):
+        return float("inf")
+
+
+def cmd_check(args):
+    root = god_root()
+    data = load_watch(root)
+    mutating = bool(args.ack or args.park or args.unpark or args.handled)
+    code = 0
+    if args.ack:
+        seq = int(args.ack[1]) if len(args.ack) > 1 else (read_ledger(root)["workers"][args.ack[0]].get("seq") or 0)
+        data["seen"][args.ack[0]] = seq
+    elif args.park:
+        data["parked"][args.park[0]] = " ".join(args.park[1:])
+    elif args.unpark:
+        data["parked"].pop(args.unpark, None)
+    elif args.handled:
+        data["jobs"].setdefault(str(args.handled), {})["handled"] = time.time()
+    elif args.live:
+        procs = Procs()
+        track_jobs(data, procs, time.time())
+        print(" ".join(live_jobs(data, procs, args.live, report_text(read_ledger(root)["workers"][args.live])[0])))
+    else:
+        cfg, procs, now = data["config"], Procs(), time.time()
+        try:
+            free_gb = shutil.disk_usage(cfg["disk"]).free / 2**30
+        except OSError:
+            free_gb = float("inf")
+        avail_gb = memory_gb()
+        act, info, finished = check_items(root, data, fleet(root), procs, now, free_gb, avail_gb)
+        print(f"herd check {time.strftime('%H:%MZ', time.gmtime(now))} D: {free_gb:.0f} GB free, "
+              f"memory {avail_gb:.0f} GB available")
+        queue = sorted(((pid, e) for pid, e in data["jobs"].items()
+                        if not e.get("handled") and procs.start(pid) == e.get("start")),
+                       key=lambda pe: (pe[1].get("role") != "holder", int(pe[1].get("ticket") or 0)))
+        q = ", ".join(f"{e.get('slug')} " + (f"running {int((now - e.get('held_since', now)) // 60)}m"
+                                             if e.get("role") == "holder" else f"t{e.get('ticket')}")
+                      for _, e in queue)
+        print(f"queue: {q or 'empty'}")
+        for line in act:
+            print(line)
+        for line in info:
+            print("  " + line)
+        print(f"  {finished} finished workers not listed")
+        if not act:
+            print("OK nothing needs the god")
+        code = 1 if any(line.startswith(("ACTION", "STUCK", "REPORT")) for line in act) else 0
+    save_watch(root, data)
+    if mutating:
+        auto_commit(root, f"{slug(root.name)}: check")
+    if code:
+        raise SystemExit(code)
 
 def cmd_read(args):
     root = god_root()
@@ -1026,6 +1521,36 @@ def session_hook(hook):
         print_status(root, show_unmanaged=False)
     except (HerdrError, Fail) as e:
         print(f"herd status failed: {e}")
+    print_check(root)
+
+
+def fleet_lines(root):
+    """(lines, needs attention) of herd check, for the session hook and herd init"""
+    data = load_watch(root)
+    cfg, procs, now = data["config"], Procs(), time.time()
+    try:
+        free_gb = shutil.disk_usage(cfg["disk"]).free / 2**30
+    except OSError:
+        free_gb = float("inf")
+    act, info, finished = check_items(root, data, fleet(root), procs, now, free_gb, memory_gb())
+    save_watch(root, data)
+    lines = [f"# Fleet check ({time.strftime('%H:%MZ', time.gmtime(now))})"]
+    lines += act
+    lines += ["  " + line for line in info]
+    lines.append(f"  {finished} finished workers not listed")
+    if not act:
+        lines.append("OK nothing needs the god")
+    return lines, any(line.startswith(("ACTION", "STUCK", "REPORT")) for line in act)
+
+
+def print_check(root):
+    try:
+        lines, _ = fleet_lines(root)
+    except (HerdrError, Fail, OSError) as error:
+        print(f"herd check failed: {error}")
+        return
+    print("\n".join(lines))
+    print("Run `CronList`; if the 15-minute `herd check` watcher is missing, re-arm it")
 
 
 def skill_text():
@@ -1473,6 +1998,25 @@ def self_test():
                   read_ledger(root)["workers"]["re-wait"]["state"] == "done"
                   and not (sd / "reports/re-wait-1.md").stat().st_mode & 0o222)
 
+            watch = load_watch(root)
+            check("a project without jobwatch config gets the defaults",
+                  watch["config"]["settled_no_report_s"] == 1200
+                  and watch["config"]["ledger"] == str(state_dir(root) / "ledger.json")
+                  and (watch["jobs"], watch["seen"], watch["parked"]) == ({}, {}, {}))
+            save_watch(root, watch)
+            before = watch_path(root).read_text()
+            later = load_watch(root)
+            later["jobs"]["42"] = {"first_seen": 1.0, "last_alive": 2.0, "role": "waiting",
+                                   "ticket": "7", "slug": "x", "worker": "w", "start": "9"}
+            check("jobwatch records a new job", save_watch(root, later) is True
+                  and watch_path(root).read_text() != before)
+            again = load_watch(root)
+            again["jobs"]["42"]["last_alive"] = 99.0
+            check("a run that only refreshed last_alive does not rewrite jobwatch",
+                  save_watch(root, again) is False)
+            check("the brief footer asks for background jobs as pid <n>",
+                  "`pid <n>`" in FOOTER)
+
             # a note amends the task in place: no new seq, the same report path and end token,
             # and the armed wait keeps its lock
             with Ledger(root) as ledger:
@@ -1684,6 +2228,13 @@ def main():
     p.add_argument("--quiet", type=int, default=300, help="seconds settled without a report")
     p.add_argument("--stuck", type=int, default=30, help="minutes without any screen change")
     p.set_defaults(fn=cmd_wait)
+    p = sub.add_parser("check", help="every open item of the fleet: unread reports, sends, jobs, disk, memory")
+    p.add_argument("--ack", nargs="+", metavar="NAME", help="mark a report read, optionally at SEQ")
+    p.add_argument("--park", nargs=2, metavar=("NAME", "WHY"), help="keep an open item quiet for this reason")
+    p.add_argument("--unpark", metavar="NAME")
+    p.add_argument("--handled", metavar="PID", help="a heavy-lock job of this pid needs nothing more")
+    p.add_argument("--live", metavar="NAME", help="print the live jobs behind a worker's BLOCKED report")
+    p.set_defaults(fn=cmd_check)
     p = sub.add_parser("read", help="recent screen text of a worker")
     p.add_argument("name")
     p.add_argument("--lines", type=int, default=80)
@@ -1693,6 +2244,12 @@ def main():
     p.add_argument("--force", action="store_true")
     p.add_argument("--remove-worktree", action="store_true")
     p.set_defaults(fn=cmd_close)
+    p = sub.add_parser("restart", help="restart a worker on another profile, resuming its session")
+    p.add_argument("name")
+    p.add_argument("--profile", help="profile to restart on (default: the worker's current one)")
+    p.add_argument("--force", action="store_true", help="restart a working or focused worker too")
+    p.add_argument("--timeout", type=int, default=120, help="agent startup timeout, seconds")
+    p.set_defaults(fn=cmd_restart)
     p = sub.add_parser("root", help="print the project root")
     p.add_argument("--session", action="store_true", help="print the registered god's session id instead")
     p.set_defaults(fn=cmd_root)
