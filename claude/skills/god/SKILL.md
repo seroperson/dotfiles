@@ -49,6 +49,7 @@ Leave the human's own agents alone; update agents.md when the user enables or di
   every worker with a task, whatever its status - a finished report or a dialog returns at once
 - After compaction: a hook prints `herd status`; re-arm `herd wait` for every worker with a task whose
   WATCH is `-`, then re-read `plan.md`
+- After start, resume and compaction alike: run the fleet check and arm its cron (see "Never lose a worker")
 
 ## Planning
 
@@ -127,6 +128,44 @@ A brief stands alone - the worker has none of your context:
 | 64 | any | usage error | fix the command, never read it as a worker state |
 | 75 | send | delivery unconfirmed | `herd read`, then `herd send <name> --retry` (`--note --retry` for an amendment) (never a fresh send) |
 
+## Never lose a worker
+
+A worker or job nobody watches stalls silently: on 2026-11-20 a finished rebuild sat unnoticed for hours after the
+watcher script died at its time limit, and a send refused while the user looked at the pane stayed undelivered. One
+check sees everything open, on a timer that does not depend on any watcher staying alive
+
+- `<state>/bin/god-check.py` (pekingese-showdown's state dir; another project's god copies it with `jobwatch.json` and
+  edits the config) reads the ledger, `herd status`, every report, the heavy-lock queue mapped to workers, disk and
+  memory, and prints one line per open item. `ACTION`, `STUCK`, `REPORT` and `CHECK` lines need you; the indented
+  lines are the picture you report from
+- Arm it with `CronCreate` every 15 minutes, off the hour marks. Cron jobs live only in this session: `CronList` after
+  every start, resume and compaction, and arm it again when it is missing. Run it before every status answer to the
+  user too, and act on its lines before anything else
+- A report stays `REPORT ... unread` until `god-check.py ack <name>` after you acted on it. A heavy-lock job that ended
+  stays `ACTION job ended` until its worker gets a newer send or you run `god-check.py handled <pid>`
+- A BLOCKED worker must wait on something live: a queued or running job (the queue, or `pid <n>` in its report's status
+  line, which the check trusts over any other pid the report mentions), or a
+  reason you parked with `god-check.py park <name> <why>` and track. Anything else is `STUCK`: send the next round or
+  decide
+- A BLOCKED report that waits only on another worker's job usually skipped work that needs no lock: the check prints
+  `CHECK ... waits only on another worker's job`. Send the skipped work, or park the worker when nothing is left
+- A follow-up round's brief carries one current instruction and drops the earlier rounds' ones: an auto brief that kept
+  25 stale instructions sent a worker after orders two rounds old
+- In a tree shared by several workers, a failed import or generator can still have written files, and restoring them
+  from `HEAD` drops other workers' uncommitted work. Briefs that run such commands ask for a copy of every file it may
+  write first, restored only from that copy
+- Never send a round that leaves a worker waiting on its own queued or running job. Send it work during that time only
+  when the work needs no lock and touches nothing the job reads. Briefs ask workers to name every job they leave
+  running as `pid <n>` with its log
+- A send counts only once herd confirms delivery (exit codes 7 and 75 above); one still undelivered after `--retry`
+  stays on the check's list until it lands. Never wait out the user with a sleep or a sleep substitute
+- In a Claude REPL a script's log reaches you only when the script ends, and every script stops after two hours: one
+  watcher per script, a failure ends the script with an error instead of a log line, and a watcher script is only a
+  faster signal, never the only thing tracking a worker
+- Never hold a turn open on a long wait: the cron and the user's messages reach you only between turns, and an
+  awaited `herd wait` kept the check silent for an hour while five jobs ended. Start a long wait without awaiting it
+  (`$(...).nothrow().then(r => log(...))`), let the script end and end the turn; its result arrives as late output
+
 ## Verifying
 
 - `Status: DONE` is a claim. Check the evidence: `git -C <worktree> status --short` (an untracked file
@@ -194,7 +233,7 @@ A brief stands alone - the worker has none of your context:
 
 `init [--takeover]`, `status [--all]`, `routing [--check]`, `spawn`, `send`, `send --note`, `send --retry`,
 `save [-m MESSAGE]`, `wait [--quiet S] [--stuck M]`, `read <name> [--lines N]`,
-`close <name> [--force] [--remove-worktree]`.
+`close <name> [--force] [--remove-worktree]`, `restart <name> [--profile P] [--force]`.
 State lives in `~/.local/state/god/<repo>/`: `ledger.json`, `briefs/`, `reports/`, `watch/`, `plan.md`,
 all of it under the git repo at `~/.local/state/god/` (see "Your job").
 herd refuses god actions from workers. For anything herd does not wrap, `herdr --skill` prints the full
