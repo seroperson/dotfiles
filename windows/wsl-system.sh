@@ -2,6 +2,23 @@
 # Root-owned distro tuning home-manager cannot write; idempotent, nix/wsl.nix runs it on every switch
 set -euo pipefail
 
+if [ "$#" -ne 1 ]; then
+  printf 'usage: %s EARLYOOM_BINARY\n' "$0" >&2
+  exit 1
+fi
+if ! earlyoom=$(readlink -e "$1") || [ ! -x "$earlyoom" ]; then
+  printf 'earlyoom: executable not found: %s\n' "$1" >&2
+  exit 1
+fi
+"$earlyoom" -v
+earlyoom_help=$("$earlyoom" --help 2>&1)
+for option in --sort-by-rss --dryrun; do
+  if ! grep -Fq -- "$option" <<<"$earlyoom_help"; then
+    printf 'earlyoom: required option not supported: %s\n' "$option" >&2
+    exit 1
+  fi
+done
+
 changed=()
 put() {
   local content
@@ -38,6 +55,27 @@ ExecStartPre=/usr/bin/modprobe zram
 # --find, since zramctl --reset also removes the device
 ExecStart=/bin/sh -c 'dev=$$(zramctl --find --size 8G) && mkswap $$dev && swapon --priority 100 $$dev'
 ExecStop=/bin/sh -c 'for dev in $$(swapon --show=NAME --noheadings | grep zram); do swapoff $$dev && zramctl --reset $$dev; done'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+put /etc/systemd/system/earlyoom.service <<EOF
+[Unit]
+Description=Early memory exhaustion guard
+
+[Service]
+ExecStart=$earlyoom -m 15,10 -s 100,100 --sort-by-rss -r 60
+Restart=always
+RestartSec=1s
+DynamicUser=true
+AmbientCapabilities=CAP_KILL CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_KILL CAP_IPC_LOCK
+Nice=-20
+OOMScoreAdjust=-100
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
 
 [Install]
 WantedBy=multi-user.target
@@ -135,6 +173,14 @@ fi
 
 sysctl -q -p /etc/sysctl.d/90-wsl.conf
 systemctl daemon-reload
+systemctl enable -q earlyoom.service
+if touched earlyoom.service; then
+  systemctl restart earlyoom.service
+else
+  systemctl start earlyoom.service
+fi
+systemctl is-enabled --quiet earlyoom.service
+systemctl is-active --quiet earlyoom.service
 systemctl enable -q zram-swap.service
 # on a sparse ext4.vhdx only a trim hands freed blocks back to Windows
 systemctl enable -q --now fstrim.timer

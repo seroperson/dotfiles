@@ -1,11 +1,15 @@
 { config, pkgs, dotfilesDirectory, ... }:
 {
+  home.packages = pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.earlyoom ];
+
   # run from the checkout, not the store, since it reads the untracked private/ next to it; sudo is NOPASSWD here
   home.activation.wslSystem = pkgs.lib.mkIf (pkgs.stdenv.isLinux && dotfilesDirectory != "") (
     config.lib.dag.entryAfter [ "installPackages" "linkGeneration" ] ''
       if [ -d /run/WSL ]; then
-        run /usr/bin/sudo -n /usr/bin/bash ${dotfilesDirectory}/windows/wsl-system.sh \
-          || warnEcho "windows/wsl-system.sh failed, the root-owned WSL settings were not applied"
+        run /usr/bin/sudo -n /usr/bin/bash ${dotfilesDirectory}/windows/wsl-system.sh ${pkgs.earlyoom}/bin/earlyoom || {
+          errorEcho "windows/wsl-system.sh failed, the root-owned WSL settings were not applied"
+          exit 1
+        }
       fi
     ''
   );

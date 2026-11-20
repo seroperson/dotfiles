@@ -110,7 +110,7 @@ finish)
   zsh=$home/.nix-profile/bin/zsh
   grep -qxF "$zsh" /etc/shells || echo "$zsh" >> /etc/shells
   usermod -s "$zsh" "$RESTORE_USER"
-  bash "$home/.dotfiles/windows/wsl-system.sh"
+  bash "$home/.dotfiles/windows/wsl-system.sh" "$home/.nix-profile/bin/earlyoom"
   ;;
 esac
 '@
