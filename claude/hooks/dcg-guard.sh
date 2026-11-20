@@ -27,6 +27,13 @@ command -v jq >/dev/null 2>&1 || deny "jq not on PATH, cannot validate verdict"
 command -v timeout >/dev/null 2>&1 || deny "timeout not on PATH"
 command -v python3 >/dev/null 2>&1 || deny "python3 not on PATH"
 
+directory_verdict=$(printf '%s' "$input" | bash "$(dirname "${BASH_SOURCE[0]}")/no-cd-prefix.sh" "${1:-}") || deny "working-directory guard failed"
+if [ -n "$directory_verdict" ]; then
+  printf '%s\n' "$directory_verdict"
+  printf '%s\n' "$directory_verdict" | jq -r '.hookSpecificOutput.permissionDecisionReason' >&2
+  exit 2
+fi
+
 # the python pass only unwraps rtk prefixes, so input that never mentions rtk is validated by one jq instead
 expected=""
 case $input in

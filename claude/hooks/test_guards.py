@@ -145,6 +145,45 @@ class DestructiveGuardTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
+    def test_directory_guard_is_reached_by_each_harness(self):
+        root = HOOKS.parents[1]
+        for name, path in [("claude", root / "claude/settings.json"), ("codex", root / "codex/hooks.json")]:
+            with self.subTest(agent=name):
+                config = json.loads(path.read_text())
+                commands = [hook["command"] for group in config["hooks"]["PreToolUse"] if group["matcher"] == "Bash" for hook in group["hooks"]]
+                self.assertIn("/home/seroperson/.claude/hooks/dcg-guard.sh", commands)
+        zcode = json.loads((root / "zcode/config.json").read_text())
+        commands = [hook["command"] for group in zcode["hooks"]["events"]["PreToolUse"] for hook in group["hooks"]]
+        self.assertIn('bash "$HOME/.claude/hooks/no-cd-prefix.sh"', commands)
+        for script in [HOOKS / "dcg-guard.sh", root / "hermes/agent-hooks/dcg-guard.sh"]:
+            with self.subTest(script=script):
+                self.assertIn("no-cd-prefix.sh", script.read_text())
+
+    def test_shared_guard_rejects_redundant_prefix_and_preserves_necessary_cd(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            for command, expected in [(f"cd {cwd} && pwd", 2), ("cd / && pwd", 0)]:
+                with self.subTest(command=command):
+                    payload = {"cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command}}
+                    result = subprocess.run([str(HOOKS / "dcg-guard.sh")], input=json.dumps(payload), text=True, capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, expected)
+                    if expected:
+                        self.assertIn("execution directory", result.stderr)
+
+    def test_hermes_uses_native_workdir_without_trusting_launch_cwd(self):
+        script = HOOKS.parents[1] / "hermes/agent-hooks/dcg-guard.sh"
+        for inputs, expected in [
+            ({"command": "cd /launch && pwd"}, 2),
+            ({"command": "cd /other && pwd"}, 2),
+            ({"command": "pwd", "workdir": "/other"}, 0),
+            ({"command": "(cd /other && pwd)"}, 0),
+        ]:
+            with self.subTest(inputs=inputs):
+                payload = {"cwd": "/launch", "tool_name": "terminal", "tool_input": inputs}
+                result = subprocess.run([str(script)], input=json.dumps(payload), text=True, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, expected)
+                if expected:
+                    self.assertIn("cwd/workdir", result.stderr)
+
     def test_codex_rtk_registration_uses_the_passthrough_wrapper(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         hooks = config["hooks"]["PreToolUse"][0]["hooks"]

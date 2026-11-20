@@ -60,6 +60,25 @@ a smaller function.
   rewriting yet; the full command reference sits in `~/.claude/RTK.md`, which is
   not loaded into context
 
+# Working directories
+
+- Set the session working directory to the checkout you actually edit, including
+  an existing release worktree rather than its parent checkout
+- Use a shell tool's `cwd` / `workdir` argument for individual commands in another
+  directory; use `change_dir` when available for a sustained directory change
+- Do not prefix every command with an absolute `cd` when the tool already starts
+  in the intended directory; fresh shells do not imply a reset working directory
+- A shell `cd` is not a substitute for a harness directory change in stateless
+  tools; use their directory argument or `change_dir` instead
+- Keep temporary package-directory overrides scoped to the command; do not change
+  a session's directory while background work still depends on its current value
+- If no directory argument or persistent directory tool exists, use a necessary
+  `cd ... && ...` prefix rather than assuming unsupported persistence
+- Enforced by `claude/hooks/no-cd-prefix.sh` through the shell guards: redundant
+  absolute prefixes are rejected when the execution directory is known; Pi/OMP,
+  OpenCode and Hermes also reject leading absolute prefixes to other directories
+  in favor of native controls
+
 # Waiting
 
 - Never use `sleep`, alone or chained (`sleep 5; curl ...`). It holds the turn

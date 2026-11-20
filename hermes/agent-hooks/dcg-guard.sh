@@ -26,6 +26,12 @@ command -v timeout >/dev/null 2>&1 || deny "timeout not on PATH"
 
 cmd=$(printf '%s' "$input" | jq -er '.tool_input.command | strings') || deny "no command in hook input"
 
+directory_verdict=$(printf '%s' "$input" | jq -c '{tool_input}' | bash "$HOME/.claude/hooks/no-cd-prefix.sh" --native-dir) || deny "working-directory guard failed"
+if [ -n "$directory_verdict" ]; then
+  reason=$(printf '%s' "$directory_verdict" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+  deny "$reason"
+fi
+
 verdict=$(jq -cn --arg c "$cmd" '{tool_name: "Bash", tool_input: {command: $c}}' |
   timeout "$GUARD_TIMEOUT" dcg hook --batch 2>/dev/null)
 status=$?
