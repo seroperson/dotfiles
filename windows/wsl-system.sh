@@ -104,11 +104,13 @@ for unit in fstrim.timer fstrim.service; do
 ConditionVirtualization=
 EOF
 done
-# nothing caps Linux free space at D:'s, so deleted data must not hold D: space for a week
-put /etc/systemd/system/fstrim.timer.d/daily.conf <<'EOF'
+# nothing caps Linux free space at D:'s, so deleted data must not hold D: space for a week;
+# three trims a day hand freed blocks back to Windows sooner (owner, 2026-11-20)
+rm -f /etc/systemd/system/fstrim.timer.d/daily.conf
+put /etc/systemd/system/fstrim.timer.d/thrice-daily.conf <<'EOF'
 [Timer]
 OnCalendar=
-OnCalendar=daily
+OnCalendar=*-*-* 00,08,16:00:00
 EOF
 # few large holes keep the vhdx's NTFS fragment list small, `just release-space` trims every gap on demand
 put /etc/systemd/system/fstrim.service.d/override.conf <<'EOF'
@@ -117,7 +119,7 @@ ExecStart=
 ExecStart=/usr/bin/fstrim --minimum 64M --verbose /
 EOF
 
-# continuous discard would punch a hole per freed block into the vhdx, so the daily fstrim batches it instead
+# continuous discard would punch a hole per freed block into the vhdx, so the three-times-a-day fstrim batches it instead
 # WSL reads it at distro start, a change applies after `wsl --terminate archlinux`
 put /etc/wsl.conf <<'EOF'
 [boot]
@@ -184,6 +186,8 @@ systemctl is-active --quiet earlyoom.service
 systemctl enable -q zram-swap.service
 # on a sparse ext4.vhdx only a trim hands freed blocks back to Windows
 systemctl enable -q --now fstrim.timer
+# a changed drop-in needs a restart: enable --now leaves a running timer on its old schedule
+touched fstrim.timer.d/ && systemctl restart fstrim.timer
 # the Arch WSL image masks it to spare WSLg's /tmp/.X11-unix, but guiApplications=false and /tmp sits on the vhdx
 systemctl unmask -q systemd-tmpfiles-clean.service
 systemctl start systemd-tmpfiles-clean.timer

@@ -69,11 +69,17 @@ if ($Install) {
 }
 $drive = $Path.Substring(0, 1)
 $free = [math]::Round((Get-PSDrive $drive).Free / 1GB, 1)
+if ($free -lt $MinFreeGB) { Write-Log "  WARN: only $free GB free on ${drive}:"; Toast 'WSL disk check' "Only $free GB free on ${drive}:. Free space before it fills up; 'just release-space' in WSL returns what Linux deleted." }
+$systemDrive = $env:SystemDrive.TrimEnd(':')
+if ($systemDrive -ne $drive) {
+  $systemFreeBytes = (Get-PSDrive $systemDrive).Free
+  $systemFree = [math]::Round($systemFreeBytes / 1GB, 1)
+  Write-Log "$(Stamp)  $systemFree GB free on ${systemDrive}:"
+  if ($systemFreeBytes -lt $MinFreeGB * 1GB) { Write-Log "  WARN: only $systemFree GB free on ${systemDrive}:"; Toast 'WSL disk check' "Only $systemFree GB free on ${systemDrive}:. Free Windows disk space so the page file can grow; host memory exhaustion can crash WSL." }
+}
 $attr = Get-Attr
 if ($attr -lt 0) { Write-Log "$(Stamp)  could not read NTFS metadata of $Path"; Toast 'WSL disk check' "Could not read the WSL disk's NTFS metadata. Is $Path still there?"; exit 2 }
 Write-Log ("{0}  attribute list {1:N0} / 262,144 bytes ({2:N0}%), {3} GB free on {4}:{5}" -f (Stamp), $attr, (100 * $attr / 262144), $free, $drive, $(if ($DryRun) { '  [dry-run]' } else { '' }))
-
-if ($free -lt $MinFreeGB) { Write-Log "  WARN: only $free GB free on ${drive}:"; Toast 'WSL disk check' "Only $free GB free on ${drive}:. Free space before it fills up; 'just release-space' in WSL returns what Linux deleted." }
 
 if ($attr -ge $WarnBytes) {
   if (-not $isAdmin) { Write-Log '  WARN: above threshold but not elevated; cannot fix'; Toast 'WSL disk check' 'NTFS metadata is high; run D:\WSL\fix-wsl-disk.ps1'; exit 1 }
