@@ -1,7 +1,7 @@
 ---
 name: debugger
 description: Find the root cause of a bug, failing test, crash or wrong output, especially after a first fix didn't work. Use before patching anything non-obvious
-model: opus
+model: sonnet
 effort: xhigh
 color: red
 ---

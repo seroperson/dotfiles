@@ -192,7 +192,7 @@ claudex() {
                    --dangerously-skip-permissions "${args[@]}"
         ;;
     *)
-        ANTHROPIC_MODEL="opus[1m]" \
+        ANTHROPIC_MODEL="sonnet[1m]" \
             claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-5"}}' \
                    --dangerously-skip-permissions "${args[@]}"
         ;;
@@ -213,7 +213,7 @@ claude-browser() {
 # Same launch shape as claudex, only the models differ (main + subagent), so
 # cache survives a resume across the two - the [1m] window applies to 4.6 too
 claudex46() {
-    ANTHROPIC_MODEL="claude-opus-4-6[1m]" \
+    ANTHROPIC_MODEL="claude-sonnet-4-6[1m]" \
         claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"claude-sonnet-4-6[1m]"}}' \
                --dangerously-skip-permissions "$@"
 }

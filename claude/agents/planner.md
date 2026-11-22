@@ -1,7 +1,7 @@
 ---
 name: planner
 description: Design an implementation plan before coding - architecture, file-level steps, risks and tradeoffs. Use for any non-trivial change before implementation starts
-model: opus
+model: sonnet
 effort: xhigh
 disallowedTools: Edit, Write, NotebookEdit
 color: purple

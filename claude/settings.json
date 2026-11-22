@@ -1,7 +1,7 @@
 {
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5",
-    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1",
+    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
     "DISABLE_AUTOUPDATER": "1",
     "DISABLE_ERROR_REPORTING": "1",
     "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "1000",
@@ -59,7 +59,11 @@
     ],
     "defaultMode": "bypassPermissions"
   },
-  "model": "opus",
+  "model": "sonnet",
+  "availableModels": [
+    "sonnet", "haiku", "fable",
+    "deepseek-v4-pro", "deepseek-v4-flash", "glm-5.3-flash", "glm-4.7"
+  ],
   "hooks": {
     "PreToolUse": [
       {
@@ -269,10 +273,7 @@
     "claude-fable-5-1": {
       "effortLevel": "xhigh"
     },
-    "claude-opus-5-5": {
-      "effortLevel": "xhigh"
-    },
-    "gpt-6.1-sol": {
+    "gpt-6.2-sol": {
       "effortLevel": "xhigh"
     }
   },

@@ -174,7 +174,7 @@ spawns and steers `claude`, `pi`, `omp` and `codex` workers as ordinary `herdr`
 tabs, so any worker can also be driven by hand.
 
 - `claude-god` in a herdr pane inside a project (or `prefix+ctrl+g`) starts it on
-  Opus; `pi-god`, `omp-god` and `codex-god` start the same orchestrator on those
+  Sonnet; `pi-god`, `omp-god` and `codex-god` start the same orchestrator on those
   agents. `--resume` reopens that project's god, `/god` promotes a running Claude
   Code session
 - `routing.md` is the routing policy - profiles, task rules and limits - read

@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Review a diff or finished change for correctness bugs, edge cases, security issues and needless complexity. Use after implementation, before calling work done
-model: opus
+model: sonnet
 effort: high
 disallowedTools: Edit, Write, NotebookEdit
 color: orange

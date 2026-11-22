@@ -142,7 +142,7 @@ a smaller function.
 # Subagents (Claude Code only)
 
 - Pick a subagent by phase, never by model: each one in `claude/agents/` pins
-  its own model - planner, debugger and reviewer on opus, implementer and
+  its own model - planner, debugger and reviewer on sonnet, implementer and
   researcher on sonnet, Explore, quick, test-runner, log-reader and mechanic on
   haiku. general-purpose runs on sonnet
 - The `model` parameter of an Agent call and the `model` option of a workflow
