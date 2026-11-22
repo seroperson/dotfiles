@@ -361,7 +361,7 @@ class SubmissionTests(unittest.TestCase):
         profiles = {"pi": {"kind": "pi", "args": ["--model", "zai/glm-5.3-flash"], "max": None},
                     "pigo": {"kind": "pi", "args": ["--model", "opencode-go/beam-free",
                                                     "--thinking", "xhigh"], "max": None},
-                    "sol": {"kind": "codex", "args": ["--model", "gpt-6.1-sol"], "max": None}}
+                    "sol": {"kind": "codex", "args": ["--model", "gpt-6.2-sol"], "max": None}}
         root = self.root / "proj"
         self.transport.agent.update(agent="pi",
                                     agent_session={"agent": "pi", "kind": "path", "value": "/ses/re-go.jsonl"})
@@ -635,7 +635,7 @@ class FreshCodexTransport(Transport):
 
 
 class FreshCodexTests(unittest.TestCase):
-    PROFILES = {"sol": {"kind": "codex", "args": ["--model", "gpt-6.1-sol"], "max": None}}
+    PROFILES = {"sol": {"kind": "codex", "args": ["--model", "gpt-6.2-sol"], "max": None}}
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -669,7 +669,7 @@ class FreshCodexTests(unittest.TestCase):
         update, printed = self.deliver()
         self.assertEqual(len(self.transport.starts), 1)
         self.assertEqual(list(self.transport.starts[0][2:]), ["worker", "--kind", "codex", "--pane", "pane-a",
-            "--timeout", "120000", "--", "--model", "gpt-6.1-sol",
+            "--timeout", "120000", "--", "--model", "gpt-6.2-sol",
             "Read and carry out the task in /tmp/unique-task-1.md. Its Report section says how to finish."])
         self.assertEqual(self.transport.prompts, [])
         self.assertIn({"session": "session-a", "started_working": True},

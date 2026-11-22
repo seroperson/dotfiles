@@ -1,9 +1,7 @@
 # Agent availability
 
 Edit enabled/disabled below; changes apply to the next dispatch across all projects
-Opus runs only on the user's explicit request (owner, 2026-11-07: "Unblock opus agents. Make them only spawnable by manual request, never automatically.")
 Claude is reuse-only (owner, 2026-11-09: "Don't spawn any more sonnet/opus agents, we will re-use existing which you already spawned"): never spawn a new claude worker of either profile; brief, reuse and review with the already-spawned sonnet workers per routing.md
-Never route or reuse an opus worker on your own judgement, and never pick opus as a reviewer
 omp is off (owner, 2026-11-10: "Remove OMP from routing. Keep only PI."): its work goes to pi
 Every new worker is a pi agent on the model the provider schedule below names; non-RE work reuses the existing Sonnet (owner, 2026-11-11: "Stop all deepseek agents. Switch to GLM on z.ai", "Paused work - continue it on opencode-go GLM workers")
 For now only two kinds of worker run: pi for reverse engineering and every new worker, and the existing Sonnet workers for non-RE work; codex waits until the owner lifts this (owner, 2026-11-11: "keep only ... sonnet (for non-re work) temporarily")
@@ -16,6 +14,10 @@ Task-scoped exception (owner, 2026-11-15: "Don't fan out more, all the work does
 
 Task-scoped exception (owner, 2026-11-19: "Also let some codex agent fix `In a last defense, lead your tribe against the Empire.` - it's only such short in EN, not in other languages. Check this slogan for every game, it must match between languages"): codex sol (`impl-loothole-ui`) takes the slogan parity fix across every LootHole game
 
+Task-scoped exception (owner, 2026-11-20: "`Move the heavy jobs' working folders from D: to the Linux disk` - do it. And clear leftovers. Make codex run it." and "`release a site once its first full rebuild passes, and run the second, matching rebuild afterwards.` - do it. Make codex run it."): codex on `sol-re` runs both in ~/hunt-re, as `impl-work-root` (heavy-job work folders on the Linux disk and the leftover cleanup) and `impl-release-first` (a site releases on its first passing full rebuild, the second rebuild and comparison follow), beyond the session limit for this request
+
+Task-scoped exception (owner, 2026-11-20: "WSL crashed for some reason. Continue all and also check why it happened. Use codex"): codex on `sol` runs the crash investigation as `ops-wsl-crash` in ~/.dotfiles, beyond the session limit for this request
+
 ## Provider schedule
 
 The owner (2026-11-19): "Restart PI agents on Go DeepSeek (if go deepseek doesn't affected by peak)". OpenCode Go lists no peak hours or time-of-day pricing for DeepSeek (opencode.ai/docs/go and docs/console/go, checked 2026-11-19), so every pi worker runs `opencode-go/deepseek-v4.1-flash` (`pids`) at all hours. This replaces the 2026-11-18 z.ai schedule ("Are our pi agents run on z.ai? It should, if not.")
@@ -27,8 +29,8 @@ The owner (2026-11-19): "Restart PI agents on Go DeepSeek (if go deepseek doesn'
 
 | Kind | Status |
 |---|---|
-| claude | no new spawns; reuse existing sonnet workers; opus only on the user's explicit request, existing worker only. Exception on that request (owner, 2026-11-11: "Start Opus agent to redesign how we display upgradable objects"): one new opus worker, `upgrade-design`; and (owner, 2026-11-11: "Stop the URL reviewer - it must be started on Opus") one new opus worker, `url-opus`; and (owner, 2026-11-14: "Plan Option B ... Let Opus plan everything") one new opus worker, `media-plan`, which also does the cluster parts, and since 2026-11-14 the 6.3 fixes the owner picked it for; and (owner, 2026-11-14, chose "Sonnet reviewer" for the art-storage release) one new sonnet worker, `art-review` |
+| claude | reuse existing Sonnet workers only; Opus is disabled |
 | pi | enabled: the kind for every new worker, on the profile the provider schedule names (`pids`, see the provider schedule); the owner's own pi panes stay theirs |
 | omp | disabled |
-| codex | disabled for now (owner, 2026-11-11: "keep only ... sonnet (for non-re work) temporarily") |
+| codex | Sol or Astra, for authorized Codex work |
 | opencode | disabled (owner, 2026-11-11: "Stop all deepseek agents. Switch to GLM on z.ai") |

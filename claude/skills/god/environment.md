@@ -8,7 +8,7 @@ depends on it.
   `/mnt/c/Windows/System32/clip.exe`. Windows-side tools (Ghidra for hunt-re) are reached over bridges,
   never launched from WSL by a worker
 - The WSL disk is a sparse file on D (`D:\WSL`), so `/` and D share free space, and a deletion on `/`
-  shows on D only after `sudo -n fstrim -v /` (passwordless; it returned 8 GB at once on 2026-11-12)
+  shows on D only after `sudo -n fstrim -v /` (passwordless; it returned 8 GB at once on 2026-11-12); the fstrim timer does the same at 00, 08 and 16 local (`~/.dotfiles/windows/wsl-system.sh`)
 - The whole user environment is a home-manager flake at `~/.dotfiles` (see the dotfiles project card).
   `~/.local/share/bin` wraps `claude` and `pi` and sits ahead of `~/.nix-profile/bin` in PATH
 - Toolchain on PATH: git, jj, just, gh, glab (GitLab remotes), docker, bun, node, python3, java, sbt, rtk
@@ -27,10 +27,7 @@ depends on it.
 - Full CLI reference: run `herdr --skill` once if you need a command `herd` does not wrap
 
 ## Agents
-- **claude** - Claude Code with the user's settings: default model `opus[1m]`, `bypassPermissions` (no
-  permission dialogs; `blocked` usually means a question, trust or plan dialog). Models: `opus`, `sonnet`,
-  `haiku`, `fable`. Has the user's skills, subagents and MCP servers. Subscription with 5h and 7d windows,
-  so Opus fan-out burns the user's plan
+- **claude** - Claude Code defaults to Sonnet and loads the user’s skills, subagents and MCP servers
 - **pi** - default `zai/glm-5.3-flash`. Models: `zai/glm-5.3-flash`, `zai/glm-5.3`, `zai/glm-5.3-highspeed`,
   `zai/glm-5.2`, `deepseek/deepseek-flash`, `deepseek/deepseek-v4-pro`; thinking rides the id
   (`zai/glm-5.3:high`). Pay per token and cheap. Extensions mirror the Claude guards; pi-subagents is

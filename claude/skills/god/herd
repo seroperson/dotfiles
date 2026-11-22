@@ -306,7 +306,7 @@ def routing_problems():
         if p["kind"] not in KINDS:
             problems.append(f"profile {name}: unknown kind {p['kind']}")
         if p["kind"] == "claude" and "--model" not in p["args"]:
-            problems.append(f"profile {name}: claude profiles need --model (the default is opus[1m])")
+            problems.append(f"profile {name}: claude profiles need --model (the default is sonnet)")
         if p["kind"] == "codex" and "--model" not in p["args"]:
             problems.append(f"profile {name}: codex profiles need --model (the default follows the ChatGPT plan)")
     allowed = set(profiles) | {"-", "user", "god"}

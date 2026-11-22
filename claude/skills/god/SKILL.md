@@ -138,11 +138,17 @@ check sees everything open, on a timer that does not depend on any watcher stayi
   edits the config) reads the ledger, `herd status`, every report, the heavy-lock queue mapped to workers, disk and
   memory, and prints one line per open item. `ACTION`, `STUCK`, `REPORT` and `CHECK` lines need you; the indented
   lines are the picture you report from
-- Arm it with `CronCreate` every 15 minutes, off the hour marks. Cron jobs live only in this session: `CronList` after
+- In the Codex pekingese-showdown god, verify the user units `god-check-pekingese-showdown.timer` and `god-report-pekingese-showdown.path` are active after init or resume; they deliver checks to the registered pane and session
+- In Claude Code, arm it with `CronCreate` every 15 minutes, off the hour marks. Cron jobs live only in this session: `CronList` after
   every start, resume and compaction, and arm it again when it is missing. Run it before every status answer to the
   user too, and act on its lines before anything else
 - A report stays `REPORT ... unread` until `god-check.py ack <name>` after you acted on it. A heavy-lock job that ended
   stays `ACTION job ended` until its worker gets a newer send or you run `god-check.py handled <pid>`
+- A lock holder is read, never trusted for being long: on 2026-11-20 a Hull job held the queue 80 minutes after its
+  worker died at a private disk floor, while its runner polled a status file and its sleeps kept the CPU check quiet,
+  and three checks in a row showed it "running" unread. The check flags a holder that used little CPU and wrote no
+  file over its window; on that `CHECK`, or when the same holder passes its usual time, read its job log tail and
+  process tree in the same turn, and stop a dead loop through its worker
 - A BLOCKED worker must wait on something live: a queued or running job (the queue, or `pid <n>` in its report's status
   line, which the check trusts over any other pid the report mentions), or a
   reason you parked with `god-check.py park <name> <why>` and track. Anything else is `STUCK`: send the next round or

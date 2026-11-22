@@ -73,12 +73,16 @@ if [ "$agent" = codex ] && [ ${#kickoff[@]} -gt 0 ]; then
 fi
 
 case $agent in
-  claude) model=opus[1m] ;;
+  claude) model='sonnet[1m]' ;;
   pi) model=zai/glm-5.3-flash ;;
   omp) model=zai/glm-5.3-flash:high ;;
-  codex) model=gpt-6.1-sol ;;
+  codex) model=gpt-6.2-sol ;;
 esac
 [ -n "${GOD_MODEL:-}" ] && model=$GOD_MODEL
+case "$agent:$model" in
+  codex:gpt-6.2-sol|codex:gpt-6.2-astra) ;;
+  codex:*|claude:*opus*) echo "Unsupported $agent model: $model" >&2; exit 2 ;;
+esac
 
 case $agent in
   claude)
