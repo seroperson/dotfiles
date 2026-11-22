@@ -62,7 +62,8 @@ def launch_settings(arguments):
             incoming = json.loads(value if value.lstrip().startswith("{") else Path(value).read_text())
             environment = settings.get("env", {}) | incoming.get("env", {})
             settings.update(incoming)
-            settings["env"] = environment
+            settings["availableModels"] = list(allowed_models)
+        settings["env"] = environment
         else:
             forwarded.append(argument)
     return settings, forwarded
@@ -89,7 +90,7 @@ def main(arguments):
         tokens = json.loads(auth_path.read_text())["tokens"]
     codex_config = codex_directory / "config.toml"
     config = tomllib.loads(codex_config.read_text()) if codex_config.exists() else {}
-    model = config.get("model", "gpt-6.1-sol")
+    model = config.get("model", "gpt-6.2-sol")
     settings, arguments = launch_settings(arguments)
     settings.setdefault("effortLevel", config.get("model_reasoning_effort", "high"))
     selected_model = model
@@ -101,6 +102,9 @@ def main(arguments):
             selected_model = next(options)
         elif option.startswith("--model="):
             selected_model = option.split("=", 1)[1]
+    allowed_models = ("gpt-6.2-sol", "gpt-6.2-astra")
+    if model not in allowed_models or selected_model not in allowed_models:
+        raise ValueError("Choose gpt-6.2-sol or gpt-6.2-astra")
     context_window = config.get("model_context_window", 500000)
     model_cache = codex_directory / "models_cache.json"
     models = json.loads(model_cache.read_text()).get("models", []) if model_cache.exists() else []
@@ -112,7 +116,7 @@ def main(arguments):
     options = {
         entry["slug"]: {"model": entry["slug"], "label": entry.get("display_name") or entry["slug"],
                         "description": entry.get("description") or ""}
-        for entry in models if entry.get("visibility") == "list"
+        for entry in models if entry.get("visibility") == "list" and entry["slug"] in allowed_models
     }
     for model_id in (model, selected_model):
         options.setdefault(model_id, {"model": model_id, "label": model_id})
@@ -150,8 +154,8 @@ def main(arguments):
             "ANTHROPIC_BASE_URL": base_url, "ANTHROPIC_AUTH_TOKEN": local_key,
             "ANTHROPIC_API_KEY": "", "ANTHROPIC_MODEL": model,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": model, "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
-            "ANTHROPIC_DEFAULT_FABLE_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": "gpt-6-luna",
-            "ANTHROPIC_SMALL_FAST_MODEL": "gpt-6-luna", "CLAUDE_CODE_SUBAGENT_MODEL": model,
+            "ANTHROPIC_DEFAULT_FABLE_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": "gpt-6.2-sol",
+            "ANTHROPIC_SMALL_FAST_MODEL": "gpt-6.2-sol", "CLAUDE_CODE_SUBAGENT_MODEL": model,
             "ANTHROPIC_CUSTOM_MODEL_OPTION": selected_model,
             "ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES": "effort,thinking,adaptive_thinking",
             "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(context_window),
@@ -161,6 +165,7 @@ def main(arguments):
             "NO_PROXY": no_proxy, "no_proxy": no_proxy,
         }
         environment.update(overrides)
+        settings["availableModels"] = list(allowed_models)
         settings["env"] = settings.get("env", {}) | overrides
         with (directory / "proxy.log").open("w") as log:
             proxy = subprocess.Popen([proxy_binary, "-local-model", "-config", str(directory / "config.json")],
