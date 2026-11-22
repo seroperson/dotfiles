@@ -8,9 +8,6 @@
  * Walks from cwd up to the git root, mirroring how pi itself discovers
  * .agents/skills - and how Claude Code resolves the project root - so pi
  * started in a subdirectory still finds the repo's skills.
- *
- * Note this bypasses pi's project-trust gate: skills are model instructions,
- * so they load from any cwd pi runs in, trusted or not.
  */
 
 import { existsSync } from "node:fs";
@@ -33,7 +30,8 @@ function discover(dir: string): string[] {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.on("resources_discover", async (event) => {
+	pi.on("resources_discover", async (event, ctx) => {
+		if (ctx?.isProjectTrusted?.() === false) return;
 		return { skillPaths: discover(event.cwd) };
 	});
 }
