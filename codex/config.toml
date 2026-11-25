@@ -4,12 +4,12 @@ approval_policy = "never"
 sandbox_mode = "danger-full-access"
 project_doc_fallback_filenames = ["CLAUDE.md"]
 
-model = "gpt-6.2-sol"
+model = "gpt-6.2-astra"
 # Sol's full window instead of the 500k Codex default, with the same 400k
 # auto-compact point as Claude Code's CLAUDE_CODE_AUTO_COMPACT_WINDOW
 model_context_window = 1050000
 model_auto_compact_token_limit = 400000
-model_reasoning_effort = "medium"
+model_reasoning_effort = "high"
 
 # same server as the vibe-annotations entry in claude/mcp-browser.json; codex
 # takes streamable HTTP servers as a bare url, stdio ones as command + args.
@@ -37,7 +37,7 @@ screen_reader_detection_done = true
 status_line_use_colors = true
 
 [tui.model_availability_nux]
-"gpt-6.1-sol" = 1
+"gpt-6.1-sol" = 4
 "gpt-6.2-sol" = 4
 
 [hooks.state]
