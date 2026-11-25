@@ -378,7 +378,7 @@ oczen() {
     _opencode_model "opencode/$model" "$@"
 }
 
-# Codex lookup is opt-in because picr and ompcr do not import Codex rollouts
+# Codex lookup is opt-in: claudecr, picr and ompcr convert rollouts, codexcr hands ids to codex itself
 _session_resolve() {
 	emulate -L zsh
 	local arg=$1 f codex_sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
@@ -405,16 +405,34 @@ _session_resolve() {
 		$HOME/.pi/agent/sessions/*)	print pi:$f ;;
 		$HOME/.claude/projects/*)	print claude:$f ;;
 		"$codex_sessions"/*)
-			[[ ${2:-} == codex ]] || { print -u2 "Codex import is only supported by claudecr"; return 1 }
+			[[ ${2:-} == codex ]] || { print -u2 "Codex import is only supported by claudecr, picr and ompcr"; return 1 }
 			print -r -- "codex:$f" ;;
 		*)	print -u2 "cannot tell which agent owns $f"; return 1 ;;
 	esac
 }
 
-# Continue any omp, pi or claude session in pi. omp files are pi-format plus
-# leading title records pi's loader rejects, so they resume from a stripped
-# copy under ~/.pi/agent/sessions; claude needs the headless import dance.
-# Extra args become the first prompt
+# headless claude -> pi import dance; prints the fresh pi session file
+_pi_import_claude() {
+	emulate -L zsh
+	local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
+	local -a before after fresh
+	before=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+	pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $1" >/dev/null
+	after=( ~/.pi/agent/sessions/*/*.jsonl(N) )
+	# unquoted: quoted makes :| scalar and drops the exclusion, joining all paths into one word
+	fresh=( ${after:|before} )
+	(( $#fresh )) || {
+		print -u2 "import produced no pi session (bad id or no importable turns)"
+		return 1
+	}
+	command ls -t -- "${fresh[@]}" | head -1
+}
+
+# Continue any omp, pi, claude or codex session in pi. omp files are pi-format
+# plus leading title records pi's loader rejects, so they resume from a
+# stripped copy under ~/.pi/agent/sessions; claude needs the headless import
+# dance; a codex rollout first converts to a throwaway claude session, then
+# takes the same dance. Extra args become the first prompt
 picr() {
 	emulate -L zsh
 	local -a mode_args
@@ -429,7 +447,7 @@ picr() {
 	done
 	(( $# )) || { print -u2 "usage: picr [--ds|--z|--go [model]] <session id, prefix or .jsonl path>"; return 1 }
 	local resolved
-	resolved=$(_session_resolve "$1") || return
+	resolved=$(_session_resolve "$1" codex) || return
 	local kind=${resolved%%:*} src=${resolved#*:}
 	shift
 	case $kind in
@@ -443,17 +461,19 @@ picr() {
 		fi
 		pi "${mode_args[@]}" --session "$dst" "$@" ;;
 	claude)
-		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
-		local -a before after fresh
-		before=( ~/.pi/agent/sessions/*/*.jsonl(N) )
-		pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $src" >/dev/null
-		after=( ~/.pi/agent/sessions/*/*.jsonl(N) )
-		fresh=( "${after:|before}" )
-		(( $#fresh )) || {
-			print -u2 "picr: import produced no session (bad id or no importable turns)"
-			return 1
-		}
-		pi "${mode_args[@]}" --session "$(command ls -t -- "${fresh[@]}" | head -1)" "$@" ;;
+		local dst
+		dst=$(_pi_import_claude "$src") || return
+		pi "${mode_args[@]}" --session "$dst" "$@" ;;
+	codex)
+		local hop dst
+		hop=$(python3 "$HOME/.claude/import-pi-session.py" "$src") || return
+		# the path mirrors write_claude's re.sub(r"[^a-zA-Z0-9]", "-", cwd) project dir munging
+		hop="$HOME/.claude/projects/${PWD//[^a-zA-Z0-9]/-}/${hop}.jsonl"
+		dst=$(_pi_import_claude "$hop")
+		rm -f -- "$hop"
+		rmdir -- "${hop:h}" 2>/dev/null
+		[[ -n $dst ]] || return 1
+		pi "${mode_args[@]}" --session "$dst" "$@" ;;
 	esac
 }
 
@@ -470,12 +490,13 @@ _omp_session_path() {
 	print -r -- $HOME/.omp/agent/sessions/$d/${1:t}
 }
 
-# Continue any omp, pi or claude session in omp. omp resumes natively; a pi
-# session resumes from a copy in omp's store, since omp rewrites the store a
+# Continue any omp, pi, claude or codex session in omp. omp resumes natively; a
+# pi session resumes from a copy in omp's store, since omp rewrites the store a
 # resumed file sits in (folder renames under running pi, title records pi
-# rejects). claude imports through pi (omp's own --from-claude is a picker with
-# no CLI selector) and lands as an omp-session copy. No args: omp's resume
-# picker. Extra args become the first prompt
+# rejects). claude and codex import through pi (omp's own --from-claude is a
+# picker with no CLI selector, codex converts to claude first) and land as an
+# omp-session copy. No args: omp's resume picker. Extra args become the first
+# prompt
 ompcr() {
 	emulate -L zsh
 	local -a mode_args
@@ -493,7 +514,7 @@ ompcr() {
 		return
 	fi
 	local resolved
-	resolved=$(_session_resolve "$1") || return
+	resolved=$(_session_resolve "$1" codex) || return
 	local kind=${resolved%%:*} src=${resolved#*:}
 	shift
 	case $kind in
@@ -507,18 +528,22 @@ ompcr() {
 		fi
 		omp "${mode_args[@]}" --resume "$dst" "$@" ;;
 	claude)
-		local ext="$HOME/.pi/agent/extensions/import-claude-resume.ts"
-		local -a before after fresh
-		before=( ~/.pi/agent/sessions/*/*.jsonl(N) )
-		pi -p --no-session --no-extensions -e "$ext" "/import-claude-resume $src" >/dev/null
-		after=( ~/.pi/agent/sessions/*/*.jsonl(N) )
-		fresh=( "${after:|before}" )
-		(( $#fresh )) || {
-			print -u2 "ompcr: import produced no session (bad id or no importable turns)"
-			return 1
-		}
-		local imported=$(command ls -t -- "${fresh[@]}" | head -1)
-		local dst=$(_omp_session_path "$imported")
+		local imported dst
+		imported=$(_pi_import_claude "$src") || return
+		dst=$(_omp_session_path "$imported")
+		mkdir -p "${dst:h}"
+		cp "$imported" "$dst"
+		omp "${mode_args[@]}" --resume "$dst" "$@" ;;
+	codex)
+		local hop imported dst
+		hop=$(python3 "$HOME/.claude/import-pi-session.py" "$src") || return
+		# the path mirrors write_claude's re.sub(r"[^a-zA-Z0-9]", "-", cwd) project dir munging
+		hop="$HOME/.claude/projects/${PWD//[^a-zA-Z0-9]/-}/${hop}.jsonl"
+		imported=$(_pi_import_claude "$hop")
+		rm -f -- "$hop"
+		rmdir -- "${hop:h}" 2>/dev/null
+		[[ -n $imported ]] || return 1
+		dst=$(_omp_session_path "$imported")
 		mkdir -p "${dst:h}"
 		cp "$imported" "$dst"
 		omp "${mode_args[@]}" --resume "$dst" "$@" ;;
