@@ -1,5 +1,4 @@
-# One-click fix for the WSL disk's NTFS fragment metadata: stops WSL, compacts the metadata, shows the result.
-# Moves no data; safe to run any time. Asks for admin (UAC) because fsutil optimizeMetadata needs it.
+# Save work and finish jobs in every WSL distro before manual VHDX maintenance stops them
 param([string]$Path = 'D:\WSL\archlinux\ext4.vhdx')
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
@@ -8,8 +7,11 @@ if (-not $isAdmin) {
 }
 Write-Host "This stops WSL (all distros) for a moment and compacts the NTFS metadata of $Path." -ForegroundColor Yellow
 wsl --shutdown
+if ($LASTEXITCODE -ne 0) { throw "WSL shutdown failed ($LASTEXITCODE)" }
 fsutil file optimizeMetadata /A $Path
+if ($LASTEXITCODE -ne 0) { throw "Metadata optimization failed ($LASTEXITCODE)" }
 Write-Host ''
 & (Join-Path $PSScriptRoot 'check-wsl-disk.ps1') -Path $Path
 Write-Host ''
+if ($LASTEXITCODE -ne 0) { throw "Disk health check needs attention ($LASTEXITCODE)" }
 Read-Host 'Done. Press Enter to close'

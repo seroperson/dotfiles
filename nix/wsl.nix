@@ -14,7 +14,7 @@
     ''
   );
 
-  # the elevated hourly task runs the copies on D:, so the check still works while WSL is stopped
+  # the elevated scheduled task runs the copies on D:, so the check still works while WSL is stopped
   home.activation.wslDiskHealth = pkgs.lib.mkIf pkgs.stdenv.isLinux (
     config.lib.dag.entryAfter [ "writeBoundary" ] ''
       win=/mnt/c/Windows/System32
