@@ -40,9 +40,17 @@ virtual-desktops:
 
 # punch freed blocks out of the sparse vhdx to the Windows host (shows D: free before/after)
 release-space:
-    @echo "D: free before: $(df -BG --output=avail /mnt/d | tail -1)"
-    sudo fstrim -av
-    @echo "D: free after:  $(df -BG --output=avail /mnt/d | tail -1)"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    free_bytes() { df -B1 --output=avail /mnt/d | tail -1; }
+    gib() { numfmt --to-unit=Gi --format='%.2f' -- "$1"; }
+    before=$(free_bytes)
+    echo "D: $(gib "$before") GiB free before trim"
+    status=0
+    sudo /usr/local/libexec/wsl-trim-guard manual || status=$?
+    after=$(free_bytes)
+    echo "D: $(gib "$after") GiB free after trim (net change $(gib "$((after-before))") GiB)"
+    exit "$status"
 
 # delete stale node_modules and target dirs under ~/Development
 sweep-builds:

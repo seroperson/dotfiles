@@ -3,22 +3,9 @@
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
-  printf 'usage: %s EARLYOOM_BINARY\n' "$0" >&2
+  printf 'usage: %s {EARLYOOM_BINARY|--trim-guard-only}\n' "$0" >&2
   exit 1
 fi
-if ! earlyoom=$(readlink -e "$1") || [ ! -x "$earlyoom" ]; then
-  printf 'earlyoom: executable not found: %s\n' "$1" >&2
-  exit 1
-fi
-"$earlyoom" -v
-earlyoom_help=$("$earlyoom" --help 2>&1)
-for option in --sort-by-rss --dryrun; do
-  if ! grep -Fq -- "$option" <<<"$earlyoom_help"; then
-    printf 'earlyoom: required option not supported: %s\n' "$option" >&2
-    exit 1
-  fi
-done
-
 changed=()
 put() {
   local content
@@ -32,6 +19,37 @@ put() {
 touched() { printf '%s\n' "${changed[@]}" | grep -q "$@"; }
 # docker and gitlab-runner are pacman packages a fresh distro may not have yet
 has_unit() { systemctl cat "$1" >/dev/null 2>&1; }
+
+install_trim_guard() {
+  local source
+  source=$(dirname "$(readlink -f "$0")")/wsl-trim-guard.sh
+  install -d -o root -g root -m 0755 /usr/local/libexec
+  install -C -o root -g root -m 0755 "$source" /usr/local/libexec/wsl-trim-guard
+  put /etc/systemd/system/fstrim.service.d/override.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/local/libexec/wsl-trim-guard scheduled
+EOF
+}
+
+if [ "$1" = --trim-guard-only ]; then
+  install_trim_guard
+  systemctl daemon-reload
+  exit
+fi
+
+if ! earlyoom=$(readlink -e "$1") || [ ! -x "$earlyoom" ]; then
+  printf 'earlyoom: executable not found: %s\n' "$1" >&2
+  exit 1
+fi
+"$earlyoom" -v
+earlyoom_help=$("$earlyoom" --help 2>&1)
+for option in --sort-by-rss --dryrun; do
+  if ! grep -Fq -- "$option" <<<"$earlyoom_help"; then
+    printf 'earlyoom: required option not supported: %s\n' "$option" >&2
+    exit 1
+  fi
+done
 
 put /etc/sysctl.d/90-wsl.conf <<'EOF'
 # WSL boots with 0; compaction builds the free 128K blocks that page reporting hands back to Windows
@@ -112,12 +130,7 @@ put /etc/systemd/system/fstrim.timer.d/thrice-daily.conf <<'EOF'
 OnCalendar=
 OnCalendar=*-*-* 00,08,16:00:00
 EOF
-# few large holes keep the vhdx's NTFS fragment list small, `just release-space` trims every gap on demand
-put /etc/systemd/system/fstrim.service.d/override.conf <<'EOF'
-[Service]
-ExecStart=
-ExecStart=/usr/bin/fstrim --minimum 64M --verbose /
-EOF
+install_trim_guard
 
 # continuous discard would punch a hole per freed block into the vhdx, so the three-times-a-day fstrim batches it instead
 # WSL reads it at distro start, a change applies after `wsl --terminate archlinux`
@@ -184,10 +197,13 @@ fi
 systemctl is-enabled --quiet earlyoom.service
 systemctl is-active --quiet earlyoom.service
 systemctl enable -q zram-swap.service
-# on a sparse ext4.vhdx only a trim hands freed blocks back to Windows
-systemctl enable -q --now fstrim.timer
-# a changed drop-in needs a restart: enable --now leaves a running timer on its old schedule
-touched fstrim.timer.d/ && systemctl restart fstrim.timer
+if [[ -f /etc/systemd/system/arch-retain-blocks.service ]]; then
+  systemctl enable -q --now arch-retain-blocks.service
+  systemctl disable -q --now fstrim.timer
+else
+  systemctl enable -q --now fstrim.timer
+  touched fstrim.timer.d/ && systemctl restart fstrim.timer
+fi
 # the Arch WSL image masks it to spare WSLg's /tmp/.X11-unix, but guiApplications=false and /tmp sits on the vhdx
 systemctl unmask -q systemd-tmpfiles-clean.service
 systemctl start systemd-tmpfiles-clean.timer
