@@ -1,6 +1,6 @@
 {
   "defaultProvider": "zai",
-  "defaultModel": "glm-5.3-flash",
+  "defaultModel": "glm-5.4",
   "skills": [
     "~/.claude/skills",
     "~/.dotfiles/claude/skills",
@@ -27,6 +27,9 @@
       "zai/glm-5.3-highspeed": {
         "reserveTokens": 600000
       },
+      "zai/glm-5.4": {
+        "reserveTokens": 600000
+      },
       "deepseek/deepseek-flash": {
         "reserveTokens": 600000
       },
@@ -43,7 +46,7 @@
       "maxRetryDelayMs": 120000
     }
   },
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.6.0",
   "theme": "dark",
   "packages": [
     "npm:@narumitw/pi-starship@0.67.2",
@@ -76,7 +79,8 @@
   "quietStartup": true,
   "defaultThinkingLevel": "medium",
   "modelThinkingLevels": {
-    "zai/glm-5.3-flash": "high"
+    "zai/glm-5.3-flash": "high",
+    "zai/glm-5.4": "high"
   },
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@narumitw/pi-starship@0.67.2\",\"scope\":\"user\"}": "0.67.2",

@@ -184,8 +184,8 @@ claudex() {
         ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY" \
         API_TIMEOUT_MS="3000000" \
         ENABLE_PROMPT_CACHING_1H="1" \
-        ANTHROPIC_MODEL="glm-5.3-flash" \
-        ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash" \
+        ANTHROPIC_MODEL="glm-5.4[1m]" \
+        ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.4[1m]" \
         ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7" \
         ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7" \
             claude --settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' \
@@ -267,11 +267,15 @@ omp() {
         return
     fi
     local -a args
-    local go=0 go_model="" preset_model="" has_model=0
+    local go=0 go_model="" preset_model="" preset_model_go="" has_model=0
     while (( $# )); do
         case $1 in
         --ds) preset_model="deepseek/deepseek-v4-pro" ;;
-        --z) preset_model="zai/glm-5.3-flash:high" ;;
+        --z)
+            preset_model="zai/glm-5.4:high"
+            # Go does not serve glm-5.4 yet
+            preset_model_go="glm-5.3-flash:high"
+            ;;
         --go=*)
             go=1
             go_model=${1#--go=}
@@ -300,7 +304,7 @@ omp() {
         if [[ -n $go_model ]]; then
             args+=(--model "opencode-go/${go_model#opencode-go/}")
         elif [[ -n $preset_model ]]; then
-            args+=(--model "opencode-go/${preset_model#*/}")
+            args+=(--model "opencode-go/${preset_model_go:-${preset_model#*/}}")
         elif (( has_model )); then
             local i=${args[(i)--model]}
             (( i < $#args )) && args[$((i + 1))]="opencode-go/${args[$((i + 1))]#*/}"
@@ -322,11 +326,15 @@ opencode() {
         return
     fi
     local -a args
-    local go=0 go_model="" preset_model=""
+    local go=0 go_model="" preset_model="" preset_model_go=""
     while (( $# )); do
         case $1 in
         --ds) preset_model="deepseek/deepseek-v4-pro" ;;
-        --z) preset_model="zai-coding-plan/glm-5.3-flash" ;;
+        --z)
+            preset_model="zai-coding-plan/glm-5.4"
+            # Go does not serve glm-5.4 yet
+            preset_model_go="glm-5.3-flash"
+            ;;
         --go=*)
             go=1
             go_model=${1#--go=}
@@ -347,7 +355,7 @@ opencode() {
         if [[ -n $go_model ]]; then
             target="opencode-go/${go_model#opencode-go/}"
         elif [[ -n $preset_model ]]; then
-            target="opencode-go/${preset_model#*/}"
+            target="opencode-go/${preset_model_go:-${preset_model#*/}}"
         elif [[ ${OPENCODE_CONFIG_CONTENT:-} == *'"model":"'* ]]; then
             go_model=${${OPENCODE_CONFIG_CONTENT#*\"model\":\"}%%\"*}
             target="opencode-go/${go_model#*/}"
@@ -612,7 +620,7 @@ occr() {
 		shift
 	elif [[ ${1:-} == --z ]]; then
 		provider=zai-coding-plan
-		model=glm-5.3-flash
+		model=glm-5.4
 		shift
 	elif [[ ${1:-} == --go* ]]; then
 		provider=opencode-go

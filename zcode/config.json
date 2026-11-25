@@ -8,6 +8,7 @@
         "baseURL": "https://api.z.ai/api/anthropic"
       },
       "models": {
+        "glm-5.4": { "name": "GLM-5.4" },
         "glm-5.3-flash": { "name": "GLM-5.3-Flash" },
         "glm-4.7": { "name": "GLM-4.7" },
         "glm-5.2": { "name": "GLM-5.2" },
@@ -16,7 +17,7 @@
     }
   },
   "model": {
-    "main": "zai/glm-5.3-flash",
+    "main": "zai/glm-5.4",
     "lite": "zai/glm-4.7"
   },
   "modelStream": {

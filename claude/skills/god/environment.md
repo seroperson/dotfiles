@@ -28,11 +28,11 @@ depends on it.
 
 ## Agents
 - **claude** - Claude Code defaults to Sonnet and loads the user’s skills, subagents and MCP servers
-- **pi** - default `zai/glm-5.3-flash`. Models: `zai/glm-5.3-flash`, `zai/glm-5.3`, `zai/glm-5.3-highspeed`,
+- **pi** - default `zai/glm-5.4`. Models: `zai/glm-5.4`, `zai/glm-5.3-flash`, `zai/glm-5.3`, `zai/glm-5.3-highspeed`,
   `zai/glm-5.2`, `deepseek/deepseek-flash`, `deepseek/deepseek-v4-pro`; thinking rides the id
   (`zai/glm-5.3:high`). Pay per token and cheap. Extensions mirror the Claude guards; pi-subagents is
   installed
-- **omp** (oh-my-pi) - same zai/deepseek models as pi, default `zai/glm-5.3-flash:high`. Loads the user's
+- **omp** (oh-my-pi) - same zai/deepseek models as pi, default `zai/glm-5.4:high`. Loads the user's
   Claude CLAUDE.md, skills, hooks and MCP servers. Has its own task subagents and worktree isolation
 - All three load skills from `~/.claude/skills` and the global rules in `~/.claude/CLAUDE.md`
 

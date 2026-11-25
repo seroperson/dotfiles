@@ -1,0 +1,28 @@
+providers:
+  zai:
+    baseUrl: https://api.z.ai/api/coding/paas/v4
+    api: openai-completions
+    apiKey: ZAI_API_KEY
+    models:
+      - id: glm-5.4
+        name: GLM-5.4
+        reasoning: true
+        thinking:
+          mode: effort
+          efforts: [low, high, max]
+          defaultLevel: high
+        input: [text, image]
+        contextWindow: 1000000
+        maxTokens: 131072
+        cost:
+          input: 0
+          output: 0
+          cacheRead: 0
+          cacheWrite: 0
+        compat:
+          supportsStore: false
+          supportsReasoningEffort: true
+          maxTokensField: max_tokens
+          thinkingFormat: zai
+          reasoningContentField: reasoning_content
+          supportsStrictMode: true

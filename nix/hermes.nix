@@ -139,7 +139,7 @@ in
       settings = {
         model = {
           provider = "zai";
-          default = "glm-5.3-flash";
+          default = "glm-5.4";
           # not in hermes' catalog yet, so the window cannot be auto-detected
           context_length = 1000000;
         };

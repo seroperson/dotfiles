@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "zai-coding-plan/glm-5.3-flash",
+  "model": "zai-coding-plan/glm-5.4",
   "agents": {
     "title": { "model": "zai-coding-plan/glm-5.3-flash" }
   },

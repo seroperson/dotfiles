@@ -38,9 +38,9 @@
         "opencode-zen" # OPENCODE_API_KEY unlocks Zen's pay-per-use catalog too, only Go is subscribed
       ];
 
-      # pi ran glm-5.3-flash at high thinking; the selector suffix pins the
+      # pi runs glm-5.4 at high thinking; the selector suffix pins the
       # level the role starts on
-      modelRoles.default = "zai/glm-5.3-flash:high";
+      modelRoles.default = "zai/glm-5.4:high";
       defaultThinkingLevel = "high";
 
       # pi's retry block; pi's provider.timeoutMs has no omp equivalent

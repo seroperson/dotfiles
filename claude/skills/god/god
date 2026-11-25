@@ -74,8 +74,8 @@ fi
 
 case $agent in
   claude) model='sonnet[1m]' ;;
-  pi) model=zai/glm-5.3-flash ;;
-  omp) model=zai/glm-5.3-flash:high ;;
+  pi) model=zai/glm-5.4 ;;
+  omp) model=zai/glm-5.4:high ;;
   codex) model=gpt-6.2-sol ;;
 esac
 [ -n "${GOD_MODEL:-}" ] && model=$GOD_MODEL

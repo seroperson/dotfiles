@@ -34,8 +34,8 @@ elif (( ${argv[(Ie)--z]} )); then
   export ANTHROPIC_AUTH_TOKEN="$ZAI_API_KEY"
   export API_TIMEOUT_MS="3000000"
   export ENABLE_PROMPT_CACHING_1H="1"
-  export ANTHROPIC_MODEL="glm-5.3-flash"
-  export ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.3-flash"
+  export ANTHROPIC_MODEL="glm-5.4[1m]"
+  export ANTHROPIC_DEFAULT_OPUS_MODEL="glm-5.4[1m]"
   export ANTHROPIC_DEFAULT_SONNET_MODEL="glm-4.7"
   export ANTHROPIC_DEFAULT_HAIKU_MODEL="glm-4.7"
   argv=(--settings '{"env":{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"1000000","CLAUDE_CODE_SUBAGENT_MODEL":"glm-4.7"}}' "${(@)argv:#--z}")

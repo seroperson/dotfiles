@@ -37,6 +37,7 @@ update | install | uninstall | remove)
   go_model=""
   preset_provider=""
   preset_model=""
+  preset_model_go=""
   has_model=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -46,7 +47,9 @@ update | install | uninstall | remove)
       ;;
     --z)
       preset_provider=zai
-      preset_model=glm-5.3-flash
+      preset_model=glm-5.4
+      # Go does not serve glm-5.4 yet
+      preset_model_go=glm-5.3-flash
       ;;
     --go=*) go_model="${1#--go=}" ;;
     --go)
@@ -85,7 +88,7 @@ update | install | uninstall | remove)
     if [ -n "$go_model" ]; then
       args+=(--model "opencode-go/${go_model#opencode-go/}")
     elif [ -n "$preset_model" ]; then
-      args+=(--model "opencode-go/$preset_model")
+      args+=(--model "opencode-go/${preset_model_go:-$preset_model}")
     elif [ "$has_model" = 0 ]; then
       go_model=$("$pi" --no-extensions --list-models opencode-go |
         fzf --header-lines=1 --with-nth=2.. --prompt='opencode-go> ' | awk '{print $2}')

@@ -22,7 +22,7 @@ Task-scoped exception (owner, 2026-11-20: "WSL crashed for some reason. Continue
 
 The owner (2026-11-19): "Restart PI agents on Go DeepSeek (if go deepseek doesn't affected by peak)". OpenCode Go lists no peak hours or time-of-day pricing for DeepSeek (opencode.ai/docs/go and docs/console/go, checked 2026-11-19), so every pi worker runs `opencode-go/deepseek-v4.1-flash` (`pids`) at all hours. This replaces the 2026-11-18 z.ai schedule ("Are our pi agents run on z.ai? It should, if not.")
 
-- If Go's 5-hour or weekly limit runs out, move to `zai/glm-5.3-flash` (`pi`) outside z.ai peak (06:00-10:00 UTC weekdays), otherwise `opencode-go/glm-5.3-flash` (`pigl`), and log it in plan.md
+- If Go's 5-hour or weekly limit runs out, move to `zai/glm-5.4` (`pi`) outside z.ai peak (06:00-10:00 UTC weekdays), otherwise `opencode-go/glm-5.3-flash` (`pigl`), and log it in plan.md
 - `~/.local/state/god/provider-watch.py` now always prints `pids`; no boundary watcher runs
 - To switch, `herd restart <name> --profile <profile>` every pi worker of ours, never the owner's own panes: it stops the agent in its pane and starts it again on that profile with the same session, keeping the task (owner, 2026-11-18: "It must be not manual steps, but we have some weird switching logic as for now. You must restart agents with `--go` flag or something like that."). It finds a worker by `HERD_WORKER`, or by its pane and session when that env is gone. Restart a worker when it is idle or done; a working one needs `--force`, loses its turn, and gets a `--note` telling it to continue. Re-arm its `herd wait` afterwards. New spawns take `pids`
 - Placements made before the next boundary stand until that boundary

@@ -301,6 +301,10 @@ in
     source = fileReference ./pi/extensions;
     recursive = true;
   };
+  # omp's stencil.so catalog has no glm-5.4, so declare it against the same zai endpoint
+  home.file.".omp/agent/models.yml" = {
+    source = fileReference ./omp/models.yml;
+  };
   # an override: a same-id models entry replaces the bundled glm-5.3-flash and drops its effort map
   home.file.".pi/agent/models.json" = {
     source = fileReference ./pi/models.json;
