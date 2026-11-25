@@ -557,6 +557,7 @@ Rules for this task, from the orchestrator:
 - You are a worker. Do not orchestrate: no herdr panes, tabs or agents, no `herd`, no god skill, and
   never type into another pane (`herdr agent prompt`, `send-keys`, `pane send-text`). Your only output
   channel is the report file
+- Leave all rebuilds and gates to the god after all requested implementation is ready. Report changed inputs and suggested checks. Run a narrow diagnostic probe only when needed to proceed
 - Keep fan-out small: at most 3 subagents, no workflows
 - {commit}
 - Name every background job you leave running as `pid <n>` with its log path, in your status line

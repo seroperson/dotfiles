@@ -60,7 +60,7 @@ dig (hunt-re's rules, the `loothole-extraction` playbook), and you route, gate a
   project card it touches, inline or with your in-process Agent tool, then decide the approach
 - A plan names the approach and the alternatives rejected (one line each), the tasks in order with the
   files or modules each changes, what runs in parallel and what must be serialized (the card's "Split
-  safely"), the risks and danger zones it touches, and how each task is verified
+  safely"), the risks and danger zones it touches, and one final verification plan for the combined work. Reserve all rebuilds and gates for the god (see Verifying)
 - When a decision needs facts that take more than a turn to gather (an ambiguous bug, a perf question,
   an unfamiliar subsystem), dispatch a read-only investigation first and plan from its report: workers
   find facts, you decide
@@ -107,7 +107,7 @@ A brief stands alone - the worker has none of your context:
 - **Context:** files, prior decisions, links, what was already tried
 - **Plan:** the approach you decided and its steps in order, with the files each touches (an RE brief
   gives the goal and leaves the plan to the worker)
-- **Acceptance:** how done is proven - the project's verify commands from projects.md, or concrete checks
+- **Acceptance:** the expected result and the commands the god will run on the combined changes
 - **Scope:** what may change, what must not (the project's danger zones), project skills to use
 - **Out of scope:** adjacent work to leave alone and mention instead
 `--allow-commit` only for hunt-re (pre-authorized) or when the user asked for commits in this session.
@@ -116,7 +116,7 @@ A brief stands alone - the worker has none of your context:
 
 | Code | From | Meaning | Do |
 |---|---|---|---|
-| 0 | wait | report complete, worker settled | read the report file, then verify |
+| 0 | wait | report complete, worker settled | read the report and track remaining implementation |
 | 1 | any | herd or herdr error, message on stderr | read it; a refused send says why (one writer per tree, worker busy) |
 | 3 | wait, send, spawn | dialog or question on screen | blocked policy below |
 | 4 | wait | screen frozen for `--stuck` minutes | `herd read`; re-arm if it is legitimately waiting, else decide or ask |
@@ -133,11 +133,14 @@ A worker or job nobody watches stalls silently: on 2026-11-20 a finished rebuild
 watcher script died at its time limit, and a send refused while the user looked at the pane stayed undelivered. One
 check sees everything open, on a timer that does not depend on any watcher staying alive
 
-- `<state>/bin/god-check.py` (pekingese-showdown's state dir; another project's god copies it with `jobwatch.json` and
+- `<state>/bin/god-check.py` (pekingese-showdown's state dir; another project's god copies it with `verification_queue.py` and `jobwatch.json` and
   edits the config) reads the ledger, `herd status`, every report, the heavy-lock queue mapped to workers, disk and
   memory, and prints one line per open item. `ACTION`, `STUCK`, `REPORT` and `CHECK` lines need you; the indented
   lines are the picture you report from
-- In the Codex pekingese-showdown god, verify the user units `god-check-pekingese-showdown.timer` and `god-report-pekingese-showdown.path` are active after init or resume; they deliver checks to the registered pane and session
+- In the Codex pekingese-showdown god, verify the user units `god-check-pekingese-showdown.timer` and `god-pending-pekingese-showdown.timer` plus `god-report-pekingese-showdown.path` are active after init or resume; they deliver checks to the registered pane and session
+- For a multi-round assignment, register its overall target with `god-check.py work-open WORKER "objective"`. Closing an individual verification leaves this target active. When the worker's last report is acknowledged and both the assignment and gate queues are empty, the minute watchdog calls for the next assignment. Use `work-close "objective"` when the target is verified or the owner stops the work
+- Register the pending verification with `god-check.py verification-plan "task" [worker=seq ...]`. For a gate waiting on the VHDX write threshold, use `verification-wait-ntfs` with the same arguments. The minute watchdog checks the live threshold and wakes god when the gate becomes eligible. Use `verification-clear "task"` after accepting the final result
+- Launch the gate from its worktree with `<state>/bin/run-gate LABEL LOG COMMAND [ARG ...]`. Its exit wakes god. Collect the result, advance or clear the verification, then acknowledge the unit with `god-check.py gate-handled UNIT`. Pending handoffs retry after five minutes, unchanged metadata blockers after an hour. The 15-minute audit checks worker health
 - In Claude Code, arm it with `CronCreate` every 15 minutes, off the hour marks. Cron jobs live only in this session: `CronList` after
   every start, resume and compaction, and arm it again when it is missing. Run it before every status answer to the
   user too, and act on its lines before anything else
@@ -173,10 +176,10 @@ check sees everything open, on a timer that does not depend on any watcher stayi
 
 ## Verifying
 
+- Once all implementation for the request is ready, run the combined rebuilds and gates yourself. Send failures and evidence to the responsible implementer, then rerun only the checks affected by the repair. Workers may use a narrow diagnostic probe to unblock implementation
 - `Status: DONE` is a claim. Check the evidence: `git -C <worktree> status --short` (an untracked file
   means the worker skipped `git add -N`), `git -C <worktree> diff --stat` and the diff, the verification
-  commands and outputs in the report; when it matters, run the verify commands yourself or hand them to
-  a cheap worker
+  commands and outputs in the report. Request another run only for missing coverage, invalidated results or a specific discrepancy
 - Non-trivial changes get the reviewer routing.md names: `--read-only` brief with the
   worktree path (review `git status` plus `git diff HEAD`, or the commit range when the author committed)
   and the acceptance criteria
@@ -208,6 +211,20 @@ check sees everything open, on a timer that does not depend on any watcher stayi
   `herdr agent prompt <pane> "..."` / `herdr agent read <pane>`
 
 ## Integration and cleanup
+
+### Disk pressure
+
+When a job hits a free-space floor, reports ENOSPC, or a fleet check reports low space, dispatch one cleanup worker immediately. Reuse the worker that knows the retained artifacts, or start one under the routing rules. Keep any blocked job's disk-space notification armed. Repeated alerts belong to the same cleanup assignment
+
+Use this cleanup order
+
+1. Remove unused agent artifacts first. Start with `/tmp`, `~/hunt-re`, `~/hunt-work` and generated outputs inside pekingese-showdown worktrees. Include known scratch on the constrained volume. Preserve the worktrees, source, active inputs and named recovery or verification copies
+2. Clear regenerable caches, including build caches, after checking their active users
+3. Investigate other unusually large directories. Remove a candidate only after its contents and references establish that it is unused
+
+Use existing inventories first, `fd` and `rg` for targeted lookups, and `gdu` or `dust` on candidate directories for allocated sizes. Read free space with Python's `shutil.disk_usage`. Skip `find`, `du`, `df` and whole-volume crawls for cleanup triage. Report the first confirmed reclaim or blocker promptly. Keep the final report to what was removed, actual free space before and after on each affected volume, and whether the waiting job can resume
+
+### Integration
 
 - The global rule stands: no commits, merges or pushes unless the user asked in this session. Default
   integration needs none: leave the change in the worktree and tell the user, or on request apply it to

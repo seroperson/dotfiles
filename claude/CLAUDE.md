@@ -195,5 +195,4 @@ Define success criteria. Loop until verified.
 - "Fix the bug" -> "Write a test that reproduces it, then make it pass"
 - "Refactor X" -> "Ensure tests pass before and after"
 
-For multi-step tasks, state a brief plan: each step paired with a verify
-check.
+Plan one final verification phase for the whole user request. Implement all its tasks first, then run the smallest set of builds and gates that covers the combined changes. In god-managed work, only the god runs or queues rebuilds and gates. The god returns failures to the responsible implementer for repair. Reuse results for the same code, inputs and settings. During implementation, run a focused check only when its result is needed to choose or unblock the next step. After a fix, repeat only checks whose results it invalidated
