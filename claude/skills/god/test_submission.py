@@ -206,15 +206,16 @@ class SubmissionTests(unittest.TestCase):
             self.send()
         self.assertEqual((self.transport.prompts, self.transport.keys), ([], []))
 
-    def test_focused_idle_exact_pending_draft_is_not_recovered(self):
+    def test_focused_idle_exact_pending_draft_is_recovered(self):
+        self.transport.mode = "pending"
         self.transport.agent["focused"] = True
         self.transport.draft = "Known raw callback"
         result = self.send("Known raw callback", recover_only=True)
-        self.assertEqual(result["state"], "unconfirmed")
-        self.assertEqual((self.transport.prompts, self.transport.keys), ([], []))
+        self.assertEqual(result["state"], "submitted")
+        self.assertEqual(self.transport.keys, [("agent", "send-keys", "pane-a", "right", "enter")])
 
-    def test_human_draft_focus_and_blocked_ui_are_never_touched(self):
-        for key, value in (("focused", True), ("agent_status", "blocked"), ("agent_status", "unknown")):
+    def test_human_draft_and_blocked_ui_are_never_touched(self):
+        for key, value in (("agent_status", "blocked"), ("agent_status", "unknown")):
             with self.subTest(key=key, value=value):
                 original = self.transport.agent[key]
                 self.transport.agent[key] = value

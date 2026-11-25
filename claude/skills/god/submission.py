@@ -316,8 +316,8 @@ def submit(call, session, text, directory, recover_only=False, agent_kind=None):
         status = agent["agent_status"]
         draft = composer(call, agent)
         if not record.get("attempted"):
-            if status not in ("idle", "done", "working") or (agent.get("focused") and status != "working") or draft != "":
-                raise Unconfirmed(f"session {session} is {status}, focused, or has a draft/unknown composer; no input sent")
+            if status not in ("idle", "done", "working") or draft != "":
+                raise Unconfirmed(f"session {session} is {status} or has a draft/unknown composer; no input sent")
             source = transcript(agent)
             baseline = None
             if source and source.is_file():
@@ -340,9 +340,9 @@ def submit(call, session, text, directory, recover_only=False, agent_kind=None):
             confirm(record, found)
         if record["state"] == "unconfirmed" and not record.get("recovery_attempted"):
             agent = locate(call, session, record["identity"])
-            if agent["agent_status"] in ("idle", "done") and not agent.get("focused") and composer(call, agent) == text:
+            if agent["agent_status"] in ("idle", "done") and composer(call, agent) == text:
                 checked = locate(call, session, record["identity"])
-                if checked["pane_id"] == agent["pane_id"] and checked.get("terminal_id") == agent.get("terminal_id") and checked["agent_status"] in ("idle", "done") and not checked.get("focused") and composer(call, checked) == text:
+                if checked["pane_id"] == agent["pane_id"] and checked.get("terminal_id") == agent.get("terminal_id") and checked["agent_status"] in ("idle", "done") and composer(call, checked) == text:
                     record["recovery_attempted"] = True
                     record["pane"] = checked["pane_id"]
                     save(path, record)
