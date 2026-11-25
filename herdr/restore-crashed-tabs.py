@@ -29,7 +29,7 @@ def log_time(line):
 def find_crash_start():
     exits, all_exits, shutdowns = [], [], []
     previous, clean, crash = None, False, None
-    for line in SERVER_LOG.read_text(errors="replace").splitlines():
+    for line in SERVER_LOG.read_text(errors="replace").replace("\0", "\n").splitlines():
         t = log_time(line)
         if t is None:
             continue
@@ -130,9 +130,10 @@ def find_live_tab(ws_id, number, tab, live):
 def live_state():
     live = herdr("api", "snapshot")["result"]["snapshot"]
     for pane in live["panes"]:
-        if pane.get("agent_session") or pane.get("agent") not in (None, "codex"):
+        if pane.get("agent") and (pane.get("agent_session") or pane["agent"] != "codex"):
             continue
         info = herdr("pane", "process-info", "--pane", pane["pane_id"])["result"]["process_info"]
+        pane["foreground_busy"] = not info.get("shell_pid") or info.get("foreground_process_group_id") != info["shell_pid"]
         for process in info["foreground_processes"]:
             if process.get("name") != "codex":
                 continue
@@ -240,11 +241,15 @@ def fill_pane(pane_id, pane):
 
 
 def restore_existing_tab(current, tab, live, sessions, dry_run):
-    available = [p for p in live["panes"] if p["tab_id"] == current["tab_id"] and not p.get("agent")]
+    available = [p for p in live["panes"] if p["tab_id"] == current["tab_id"]
+                 and not p.get("agent") and not p.get("foreground_busy")]
+    assigned = {session_key(p["agent_session"]): p for p in available if p.get("agent_session")}
+    saved = [p for p in tab["panes"].values() if p.get("agent_session")]
+    saved.sort(key=lambda p: session_key(p["agent_session"]) not in assigned)
     restored = 0
-    for pane in tab["panes"].values():
-        session = pane.get("agent_session")
-        if not session or session_key(session) in sessions:
+    for pane in saved:
+        session = pane["agent_session"]
+        if session_key(session) in sessions:
             continue
         matches = [p for p in available if p.get("cwd") == pane.get("cwd")]
         if not matches:
@@ -252,7 +257,9 @@ def restore_existing_tab(current, tab, live, sessions, dry_run):
             continue
         if not resume_command(session):
             raise RuntimeError(f"cannot resume {session['agent']} in {describe(tab)}")
-        target = matches[0]
+        target = assigned.get(session_key(session))
+        if target not in matches:
+            target = matches[0]
         print(f"  + resume {session['agent']} in {target['pane_id']}: {describe(tab)}")
         if not dry_run:
             fill_pane(target["pane_id"], pane)
@@ -321,7 +328,8 @@ def main():
     recover_session_metadata(saved, snapshot)
     recover_migrated_sessions(saved)
     live = live_state()
-    live_sessions = {session_key(p["agent_session"]) for p in live["panes"] if p.get("agent_session")}
+    live_sessions = {session_key(p["agent_session"]) for p in live["panes"]
+                     if p.get("agent_session") and p.get("agent") == p["agent_session"]["agent"]}
     restored, resumed = 0, 0
     for ws in saved["workspaces"]:
         ws_id, reuse_root = None, None
