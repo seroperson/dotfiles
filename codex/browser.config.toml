@@ -1,5 +1,4 @@
-# selected with `codex --profile browser`; both servers repeated so the profile
-# works whichever way codex merges profile tables over the base map
+# selected with `codex --profile browser`
 [mcp_servers.vibe-annotations]
 url = "http://127.0.0.1:3846/mcp"
 
@@ -14,3 +13,9 @@ args = [
   "--no-performance-crux",
   "--executable-path=/home/seroperson/.local/share/bin/chromium-cdp",
 ]
+
+[mcp_servers.bladebro]
+command = "/home/seroperson/.nix-profile/bin/bladebro.exe"
+args = ["mcp"]
+env = { BLADE_NO_UPDATE_CHECK = "1" }
+tool_timeout_sec = 180

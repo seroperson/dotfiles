@@ -204,10 +204,25 @@ claudex() {
 # down: the PreToolUse hook reads the env var and the CLAUDE.md rule is
 # overridden in the system prompt because a static file cannot see the env
 claude-browser() {
+    emulate -L zsh
+    local mcp_config="$HOME/.dotfiles/claude/mcp-browser.json"
+    local bladebro=0
+    local -a args
+    while (( $# )); do
+        case $1 in
+        --) break ;;
+        --bladebro) bladebro=1 ;;
+        *) args+=("$1") ;;
+        esac
+        shift
+    done
+    if (( ! bladebro )); then
+        mcp_config=$(jq -c 'del(.mcpServers.bladebro)' "$mcp_config") || return
+    fi
     CLAUDE_ALLOW_BROWSER_SCREENSHOT=1 claudex \
-        --mcp-config "$HOME/.dotfiles/claude/mcp-browser.json" \
+        --mcp-config "$mcp_config" \
         --append-system-prompt 'Browser screenshots are enabled for this session: the `computer` screenshot and zoom actions are allowed, overriding the CLAUDE.md rule against them. They still cost ~15k tokens each and are re-read every later turn, so read pages with get_page_text/read_page/find and reach for an image only when the task needs the picture itself.' \
-        "$@"
+        "${args[@]}" "$@"
 }
 
 # Same launch shape as claudex, only the models differ (main + subagent), so
