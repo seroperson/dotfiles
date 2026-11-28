@@ -5,16 +5,19 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
 import secrets
+import select
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager, nullcontext, redirect_stdout, nullcontext, redirect_stdout
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent
@@ -96,31 +99,97 @@ def state_dir(root):
     return STATE_HOME / slug(root.name)
 
 
-def auto_commit(root, message):
-    """stage and commit the whole state repo; a failed commit warns once and never fails the command"""
+def auto_commit(root, message, *files, archive=False):
     def warn(why):
         print(f"warning: {STATE_HOME}: not committed: {why}", file=sys.stderr)
     try:
-        if not (STATE_HOME / ".git").exists():
-            STATE_HOME.mkdir(parents=True, exist_ok=True)
-            if run_git(STATE_HOME, "init", "-q").returncode:
-                return warn("git init failed")
-        if not (STATE_HOME / ".gitignore").exists():
-            (STATE_HOME / ".gitignore").write_text(GITIGNORE)
-        # our own processes queue here, so a git index lock can only mean a non-herd process
-        with open(STATE_HOME / ".herd-git.lock", "a+") as lock:
+        STATE_HOME.mkdir(parents=True, exist_ok=True)
+        with state_lock(root, "ledger"), (STATE_HOME / ".herd-git.lock").open("a+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if run_git(STATE_HOME, "add", "-A").returncode:
-                return warn("git add failed (index lock held?)")
-            if run_git(STATE_HOME, "diff", "--cached", "--quiet").returncode == 0:
+            if not (STATE_HOME / ".git").exists():
+                checked_git("init", "-q")
+            ignore = STATE_HOME / ".gitignore"
+            if not ignore.exists():
+                ignore.write_text(GITIGNORE)
+                files = (*files, ignore)
+            if not archive:
+                commit_paths(message, [state_dir(root) / "ledger.json", *unarchived_assignments(root), *files])
                 return
-            p = run_git(STATE_HOME, "-c", "commit.gpgsign=false", "-c", "user.name=herd",
-                        "-c", "user.email=herd@localhost", "commit", "-qm", message)
-        if p.returncode:
-            lines = (p.stderr or p.stdout).strip().splitlines()
-            warn(lines[0] if lines else "git commit failed")
-    except OSError as e:
-        warn(e)
+            checked_git("add", "-A")
+            if run_git(STATE_HOME, "diff", "--cached", "--quiet").returncode:
+                checked_git("-c", "commit.gpgsign=false", "-c", "user.name=herd",
+                            "-c", "user.email=herd@localhost", "commit", "-qm", message)
+    except (ValueError, OSError, Fail) as error:
+        warn(error)
+
+
+def checkpoint_paths(files):
+    return sorted({str(Path(file).resolve().relative_to(STATE_HOME.resolve())) for file in files})
+
+
+def checkpoint_blob(commit, path):
+    result = subprocess.run(["git", "-C", str(STATE_HOME), "cat-file", "blob", f"{commit}:{path}"],
+                            capture_output=True)
+    if result.returncode:
+        raise Fail(result.stderr.decode(errors="replace").strip())
+    return result.stdout
+
+
+def verify_checkpoint(commit, digests):
+    for path, digest in digests.items():
+        if hashlib.sha256(checkpoint_blob(commit, path)).hexdigest() != digest:
+            raise Fail(f"{path} does not match the intended checkpoint")
+
+
+def assignment_files(worker, include_report):
+    paths = [worker.get("brief")]
+    paths.extend(note.get("path") for note in worker.get("notes", []) if note.get("seq") == worker.get("seq"))
+    if include_report:
+        paths.append(worker.get("report"))
+    return [Path(path) for path in paths if path and Path(path).is_file()]
+
+
+def unarchived_assignments(root):
+    files = [path for worker in read_ledger(root)["workers"].values()
+             for path in assignment_files(worker, worker.get("state") == "done")]
+    paths = checkpoint_paths(files)
+    if not paths or run_git(STATE_HOME, "rev-parse", "--verify", "--quiet", "HEAD").returncode:
+        return files
+    tracked = checked_git("ls-tree", "-z", "--name-only", "HEAD", "--", *paths)
+    archived = set(tracked.split("\0"))
+    return [STATE_HOME / path for path in paths if path not in archived]
+
+
+def checked_git(*args):
+    result = run_git(STATE_HOME, "--literal-pathspecs", *args)
+    if result.returncode:
+        raise Fail((result.stderr or result.stdout).strip() or f"git {args[0]} failed")
+    return result.stdout.strip()
+
+
+def commit_paths(message, files):
+    paths = checkpoint_paths(files)
+    digests = {path: hashlib.sha256((STATE_HOME / path).read_bytes()).hexdigest() for path in paths}
+    checked_git("add", "-N", "--", *paths)
+    if run_git(STATE_HOME, "--literal-pathspecs", "diff", "--quiet", "HEAD", "--", *paths).returncode:
+        checked_git("-c", "commit.gpgsign=false", "-c", "user.name=herd",
+                    "-c", "user.email=herd@localhost", "commit", "--only", "-qm", message, "--", *paths)
+    head = checked_git("rev-parse", "--verify", "HEAD")
+    verify_checkpoint(head, digests)
+    return head, digests
+
+
+def snapshot_decision(message, files, receipt):
+    try:
+        with (STATE_HOME / ".herd-git.lock").open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            head, digests = commit_paths(message, files)
+            temp = receipt.with_suffix(".receipt.tmp")
+            temp.write_text(json.dumps({"commit": head, "files": digests}, sort_keys=True) + "\n")
+            temp.replace(receipt)
+            return head
+    except (ValueError, OSError, Fail) as error:
+        raise Fail(f"decision pending; state snapshot failed: {error}. Re-run the same herd decide command") from error
 
 
 class Ledger:
@@ -153,6 +222,15 @@ def load(path):
 
 def read_ledger(root):
     return load(state_dir(root) / "ledger.json")
+
+
+@contextmanager
+def state_lock(root, name):
+    directory = state_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / f"{name}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def update(root, name, **fields):
@@ -262,7 +340,7 @@ def report_state(w):
     if not lines:
         return None, None
     status = next((l for l in lines if l.startswith("Status:")), lines[0])
-    return lines[-1] == w["token"], status
+    return lines[-1] == w["token"] and report_after_note(w, report), status
 
 
 def table_rows(section):
@@ -359,17 +437,23 @@ def stop_watchers(root, names=None):
     return stopped
 
 
-def watcher_pid(lock):
-    """pid of the herd wait holding this lock, None when nothing holds it (kernel drops it on exit)"""
+def active_watcher(lock):
     try:
         with open(lock, "r+") as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return None
             except BlockingIOError:
-                return int(f.read().strip() or 0) or None
+                fields = f.read().split()
+                if 1 <= len(fields) <= 2 and int(fields[0]) > 0:
+                    return int(fields[0]), int(fields[1]) if len(fields) == 2 else None
     except (OSError, ValueError):
         return None
+
+
+def watcher_pid(lock):
+    watcher = active_watcher(lock)
+    return watcher[0] if watcher else None
 
 
 def cmd_init(args):
@@ -549,9 +633,9 @@ exactly this token, alone on its line:
 
 {token}
 
-Finish or stop every background task before writing the report: writing it is your last action, then
-reply here with one short line. If you need a decision, write a BLOCKED report and end your turn instead
-of asking interactively.
+Finish or stop background tasks before writing the report, except for a registered worker job
+described below. Writing the report is your last action, then reply here with one short line.
+If you need a decision, write a BLOCKED report and end your turn instead of asking interactively.
 
 Rules for this task, from the orchestrator:
 - You are a worker. Do not orchestrate: no herdr panes, tabs or agents, no `herd`, no god skill, and
@@ -560,8 +644,10 @@ Rules for this task, from the orchestrator:
 - Leave all rebuilds and gates to the god after all requested implementation is ready. Report changed inputs and suggested checks. Run a narrow diagnostic probe only when needed to proceed
 - Keep fan-out small: at most 3 subagents, no workflows
 - {commit}
+{worker_jobs}
 - Name every background job you leave running as `pid <n>` with its log path, in your status line
-  or under Verification, so the god's fleet check finds it
+  or under Verification, so the god's fleet check finds it. A registered worker job may use its
+  returned job identifier instead of a PID
 - Never push, tag, open PRs or MRs, run gh/glab write commands, or change anything remote
 """
 
@@ -569,11 +655,31 @@ COMMIT_NO = ("Do not commit. Leave your changes uncommitted in your working tree
              "every new file you created so `git diff` shows it")
 COMMIT_YES = "Commits are allowed on your own branch; keep them focused"
 READ_ONLY = "READ-ONLY task: do not edit, write or create any file except the report named below.\n\n"
+WORKER_JOBS = ("- For a long job authorized in this brief, run `{runner} {name} {seq} LABEL LOG COMMAND [ARG...]` "
+               "from the assigned worktree. Use a stable LABEL for the same job. Write a BLOCKED report with the "
+               "exact returned .service unit and log, then return. The completion wakes god to resume this worker. "
+               "If the runner is missing, report that before starting the long job")
 
 
 def cmd_send(args):
     root = god_root()
     require_god(root)
+    worker(root, args.name)
+    with state_lock(root, f"send-{args.name}"):
+        require_no_decision(root, args.name)
+        if args.note:
+            w = worker(root, args.name)
+            if w.get("seq") and load_watch(root)["seen"].get(args.name, 0) >= w["seq"]:
+                raise Fail(f"{args.name}/{w['seq']} was acknowledged; send a fresh round without --note")
+        send(root, args)
+
+
+def require_no_decision(root, name):
+    if any(key.startswith(f"{name}/") for key in pending_decisions(root, load_watch(root))):
+        raise Fail(f"{name} has a pending decision; re-run the same herd decide command")
+
+
+def send(root, args):
     w = worker(root, args.name)
     if args.retry:
         return retry_note(root, args.name, w) if args.note else retry_send(root, args.name, w)
@@ -582,35 +688,39 @@ def cmd_send(args):
         raise Fail(f"brief {brief_src} not found")
     if args.note:
         return send_note(root, args.name, w, brief_src, args)
+    agent = send_agent(root, args.name, w, args)
+    stop_watchers(root, {args.name})
+    stage_send(root, args.name, w, brief_src.read_text(), args, agent)
+    deliver(root, args.name, worker(root, args.name))
+
+
+def send_agent(root, name, w, args):
     if w.get("state") == "unconfirmed" and not args.force:
-        raise Fail(f"the last send to {args.name} is unconfirmed; herd read it, then send --retry or --force")
+        raise Fail(f"the last send to {name} is unconfirmed; herd read it, then send --retry or --force")
     if w.get("state") == "undelivered" and not args.force:
-        raise Fail(f"nothing was delivered to {args.name}; herd read it, then send --retry or --force")
-    agent = resolve(root, args.name, w)
+        raise Fail(f"nothing was delivered to {name}; herd read it, then send --retry or --force")
+    agent = resolve(root, name, w)
     if not agent:
-        raise Fail(f"{args.name} is not running (herd status)", EXIT["gone"])
+        raise Fail(f"{name} is not running (herd status)", EXIT["gone"])
     if w.get("restored") and not args.force:
-        raise Fail(f"{args.name} was restored after a restart (model and guards may differ); collect its "
+        raise Fail(f"{name} was restored after a restart (model and guards may differ); collect its "
                    "work, close it and spawn fresh, or --force")
     status = agent["agent_status"]
     if status == "blocked":
-        raise Fail(f"{args.name} shows a dialog; herd read {args.name} first", EXIT["blocked"])
+        raise Fail(f"{name} shows a dialog; herd read {name} first", EXIT["blocked"])
     if status not in SETTLED:
-        raise Fail(f"{args.name} is {status}; wait for its report first, or amend its running task with "
-                   f"herd send {args.name} <note-file> --note")
+        raise Fail(f"{name} is {status}; wait for its report first, or amend its running task with "
+                   f"herd send {name} <note-file> --note")
     if not args.read_only:
         data = read_ledger(root)
         live = {a["pane_id"] for a in herdr("agent", "list")["agents"]}
-        clash = [n for n, o in data["workers"].items() if n != args.name and o["pane"] in live
+        clash = [n for n, o in data["workers"].items() if n != name and o["pane"] in live
                  and o.get("cwd") == w["cwd"] and o.get("writer") and o.get("state") == "working"]
         if clash and not args.force:
             raise Fail(f"{', '.join(clash)} already writes in {w['cwd']}; one writer per tree "
                        "(give this one a worktree, or --force)")
 
-    body = brief_src.read_text()
-    stop_watchers(root, {args.name})
-    stage_send(root, args.name, w, body, args, agent)
-    deliver(root, args.name, worker(root, args.name))
+    return agent
 
 
 def send_note(root, name, w, src, args):
@@ -639,10 +749,13 @@ def stage_note(root, name, w, body):
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text(body.rstrip() + "\n")
     note.chmod(0o444)
+    report = Path(w["report"])
+    report_mtime = report.stat().st_mtime_ns if report.is_file() else None
     with Ledger(root) as ledger:
         entry = ledger.data["workers"][name]
-        entry.setdefault("notes", []).append({"k": k, "path": str(note), "sent": time.time()})
-    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k}")
+        entry.setdefault("notes", []).append({"k": k, "seq": w["seq"], "path": str(note),
+                                              "sent": time.time(), "report_mtime": report_mtime})
+    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k}", note, *assignment_files(w, True))
     return k, note
 
 
@@ -662,17 +775,17 @@ def deliver_note(root, name, w, k, note, recover_only=False, submit=None):
     except (HerdrError, submission.Unconfirmed, OSError) as error:
         result = {"state": "unconfirmed", "next": str(error)}
     if result["state"] not in submission.ACCEPTED:
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} unconfirmed")
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} unconfirmed", note)
         raise Fail(f"note {k} to {name} unconfirmed; {result.get('next')}. Recheck with herd send {name} "
                    "--note --retry; it will not paste again", EXIT["unconfirmed"])
     # the worker is amending its report, so a stray-write restore must leave that report alone
     update(root, name, state="working")
-    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} delivered")
+    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} note {k} delivered", note)
     out({"name": name, "seq": w["seq"], "note": str(note), "report": w["report"],
          "delivery": result["state"], "next": f"the armed herd wait {name} still lands this report"})
 
 
-def stage_send(root, name, w, body, args, agent=None):
+def stage_send(root, name, w, body, args, agent=None, decision=None):
     """write the next brief and record it; the sequence never reuses or removes an earlier report"""
     agent = agent or {}
     token = f"REPORT-END-{secrets.token_hex(3)}"
@@ -687,20 +800,29 @@ def stage_send(root, name, w, body, args, agent=None):
     report.parent.mkdir(parents=True, exist_ok=True)
     brief.parent.mkdir(parents=True, exist_ok=True)
     brief.unlink(missing_ok=True)  # a reused worker name leaves a 0444 brief at this path
+    worker_jobs = ""
+    if slug(root.name) == "pekingese-showdown" and not args.read_only:
+        worker_jobs = WORKER_JOBS.format(runner=sd / "bin/run-worker-job", name=name, seq=seq)
     brief.write_text((READ_ONLY if args.read_only else "") + body.rstrip() + FOOTER.format(
-        report=report, token=token, commit=COMMIT_YES if args.allow_commit else COMMIT_NO))
+        report=report, token=token, commit=COMMIT_YES if args.allow_commit else COMMIT_NO,
+        worker_jobs=worker_jobs))
     brief.chmod(0o444)
     task = next((l.strip("# ").strip() for l in body.splitlines() if l.strip()), "task")[:60]
     update(root, name, seq=seq, token=token, report=str(report), brief=str(brief), task=task,
-           writer=not args.read_only, state="sending", sent=time.time(),
+           writer=not args.read_only, state="sending", sent=time.time(), decision=decision,
            baseline=agent.get("completion_seq") or 0, revision=agent.get("revision"),
            session=w.get("session") or (agent.get("agent_session") or {}).get("value"))
-    auto_commit(root, f"{slug(root.name)}: send {name} seq {seq}")
+    if not decision:
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {seq}", brief, *assignment_files(w, True))
     return seq
 
 
 def deliver(root, name, w):
     line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
+    if w.get("first_prompt") == w["seq"]:
+        if w.get("first_prompt_phase") == "prepare":
+            return deliver_first_prompt(root, name, w, line, agent_get(w["pane"]))
+        return recover_first_prompt(root, name, w, line)
     # opencode agents expose no session id to herdr; the pane is the session key
     session = w.get("session") or (w.get("pane") if w.get("kind") == "opencode" else None)
     if not session:
@@ -725,14 +847,19 @@ def deliver(root, name, w):
     if result["state"] not in submission.ACCEPTED:
         state = "unconfirmed" if paste_attempted(session, line, relay) else "undelivered"
         update(root, name, state=state)
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} {state}")
+        if w.get("decision"):
+            raise Fail(f"decision delivery {state}; {result.get('next')}. Re-run the same herd decide command",
+                       EXIT["unconfirmed"])
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} {state}", w["brief"])
         if state == "undelivered":
             raise Fail(f"nothing was sent to {name}; {result.get('next')}. Deliver it with herd send {name} --retry",
                        EXIT["unconfirmed"])
         raise Fail(f"delivery unconfirmed; {result.get('next')}. Recheck with herd send {name} --retry; it will not paste again",
                    EXIT["unconfirmed"])
-    update(root, name, state="working")
-    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered")
+    update(root, name, state="working",
+           **({"delivery_confirmed": w["seq"]} if w.get("decision") else {}))
+    if not w.get("decision"):
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered", w["brief"])
     out({"name": name, "seq": w["seq"], "report": w["report"],
          "delivery": result["state"], "evidence": result.get("evidence"),
          "next": f"herd wait {name}  (Bash run_in_background)"})
@@ -754,41 +881,67 @@ def deliver_first_prompt(root, name, w, line, agent):
     """a fresh codex creates its thread only on its first user message, so herdr reports no session
     and submit() has nothing to locate; restart it with the line as codex's positional first
     prompt, then record the session herdr reports"""
-    kind = w.get("kind") or agent["agent"]
+    kind = w.get("kind") or (agent or {}).get("agent")
     profile = load_profiles().get(w.get("profile") or "")
 
     def nothing_sent(message, code=EXIT["unconfirmed"]):
         update(root, name, state="undelivered")
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} undelivered")
+        if not w.get("decision"):
+            auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} undelivered", w["brief"])
         return Fail(f"nothing was sent to {name}; {message}", code)
 
     if kind != "codex" or not profile or profile["kind"] != kind:
         raise nothing_sent(f"it has no session yet and no {kind} profile to start it with; deliver by hand")
-    if agent["agent_status"] not in SETTLED:
-        raise nothing_sent(f"it is {agent['agent_status']} with no session yet; herd read {name} first",
-                           EXIT["unconfirmed"])
     binary = KIND_BINARIES[kind]
     pids = worker_pids(name, binary, w["pane"])
-    if len(pids) != 1:
-        raise nothing_sent(f"{len(pids)} {binary} processes found; deliver by hand")
-    if not terminate(pids[0]):
-        raise nothing_sent(f"the old {binary} process {pids[0]} ignored SIGTERM; deliver by hand")
+    if agent and ((agent.get("agent_session") or {}).get("value")
+                  or agent.get("agent") != kind or agent["agent_status"] not in SETTLED):
+        raise nothing_sent("the pane no longer contains an idle sessionless Codex; inspect its session first")
+    procs = Procs()
+    previous = w.get("first_prompt_process") if w.get("first_prompt") == w["seq"] else None
+    if previous is None:
+        if len(pids) != 1 or not (started := procs.start(pids[0])):
+            raise nothing_sent(f"could not identify one original {binary} process")
+        previous = [pids[0], started]
+        update(root, name, state="undelivered", first_prompt=w["seq"], first_prompt_phase="prepare",
+               first_prompt_process=previous)
+    pid, started = previous
+    live_start = procs.start(pid)
+    if pids and (pids != [pid] or live_start != started):
+        raise nothing_sent("the original Codex process changed during preparation; inspect the pane first")
+    if live_start == started:
+        try:
+            stopped = terminate(pid)
+        except ProcessLookupError:
+            stopped = True
+        except OSError as error:
+            raise nothing_sent(f"could not signal the original {binary} process {pid}: {error}") from error
+        if not stopped:
+            raise nothing_sent(f"old {binary} process {pid} did not exit after SIGTERM; retry the same assignment")
     if not wait_agent_released(w["pane"]):
-        raise nothing_sent(f"herdr still lists an agent in pane {w['pane']}; deliver by hand")
+        raise nothing_sent(f"herdr still lists an agent in pane {w['pane']}; retry the same assignment")
+    update(root, name, state="unconfirmed", first_prompt_phase="issued")
     try:
         herdr("agent", "start", name, "--kind", kind, "--pane", w["pane"],
               "--timeout", "120000", "--", *profile["args"], line)
+    except (FileNotFoundError, PermissionError) as error:
+        update(root, name, state="undelivered", first_prompt_phase="prepare")
+        raise nothing_sent(f"could not execute the herdr client: {error}") from error
     except HerdrError as error:
         # a fresh codex often works its first prompt before herdr sees it ready
         if error.code not in ("agent_not_ready", "timeout"):
-            raise Fail(f"agent start failed: {error}") from error
+            raise Fail(f"first-prompt delivery unconfirmed: {error}", EXIT["unconfirmed"]) from error
+    return recover_first_prompt(root, name, w, line)
+
+
+def recover_first_prompt(root, name, w, line):
     session, live = codex_session(w["pane"])
     if not session:
-        update(root, name, state="unconfirmed")
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
-        raise Fail(f"delivery unconfirmed; {name} started without a session. herd read {name}, do not paste again",
+        raise Fail(f"delivery unconfirmed; {name} has no visible session receipt. Reconcile an exact Codex "
+                   "session with herd reconcile-first-prompt; do not paste again",
                    EXIT["unconfirmed"])
-    update(root, name, session=session, started_working=True)
+    if w.get("session") and w["session"] != session:
+        raise Fail(f"{name}: first-prompt session changed before the receipt could be recovered", EXIT["unconfirmed"])
     found = None
     for _ in range(20):
         found = submission.receipt(herdr, {"identity": submission.identity(live), "pane": w["pane"]}, line)
@@ -796,15 +949,44 @@ def deliver_first_prompt(root, name, w, line, agent):
             break
         time.sleep(0.5)
     if not found:
-        update(root, name, state="unconfirmed")
-        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} unconfirmed")
         raise Fail(f"delivery unconfirmed; the line is not in {name}'s rollout yet. herd read {name}, and do not paste again",
                    EXIT["unconfirmed"])
-    update(root, name, state="working")
-    auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered")
+    return accept_first_prompt(root, name, w, session, found)
+
+
+def accept_first_prompt(root, name, w, session, found):
+    update(root, name, state="working", session=session, started_working=True,
+           delivery_confirmed=w["seq"], first_prompt_phase="accepted")
+    if not w.get("decision"):
+        auto_commit(root, f"{slug(root.name)}: send {name} seq {w['seq']} delivered", w["brief"])
     out({"name": name, "seq": w["seq"], "report": w["report"], "delivery": found[0],
          "evidence": found[1], "session": session,
          "next": f"herd wait {name}  (Bash run_in_background)"})
+
+
+def cmd_reconcile_first_prompt(args):
+    root = god_root()
+    require_god(root)
+    if not NAME_RE.fullmatch(args.name):
+        raise Fail(f"invalid worker name: {args.name}", EXIT["usage"])
+    seq = report_sequence(args.seq)
+    with state_lock(root, f"send-{args.name}"):
+        w = worker(root, args.name)
+        if w.get("seq") != seq or w.get("first_prompt") != seq:
+            raise Fail(f"{args.name}/{seq}: no matching current Codex first-prompt intent")
+        if w.get("session") and w["session"] != args.session:
+            raise Fail(f"{args.name}/{seq}: intent is pinned to session {w['session']}")
+        line = f"Read and carry out the task in {w['brief']}. Its Report section says how to finish."
+        path = submission.transcript({"agent_session": {"agent": "codex", "kind": "id", "value": args.session}})
+        found = submission.transcript_receipt(path, line, exact=True)
+        if not found:
+            raise Fail(f"{args.name}/{seq}: no user-message receipt in Codex session {args.session}; state unchanged",
+                       EXIT["unconfirmed"])
+        if w.get("delivery_confirmed") == seq:
+            out({"name": args.name, "seq": seq, "session": args.session, "delivery": found[0],
+                 "evidence": found[1], "replayed": True})
+            return
+        accept_first_prompt(root, args.name, w, args.session, found)
 
 
 def retry_send(root, name, w):
@@ -878,6 +1060,13 @@ def wait_agent_released(pane, seconds=10):
 def cmd_restart(args):
     root = god_root()
     require_god(root)
+    worker(root, args.name)
+    with state_lock(root, f"send-{args.name}"):
+        require_no_decision(root, args.name)
+        restart(root, args)
+
+
+def restart(root, args):
     w = worker(root, args.name)
     agent = agent_get(w["pane"])
     if agent is None:
@@ -948,7 +1137,291 @@ def cmd_relay(args):
 def cmd_save(args):
     root = god_root()
     require_god(root)
-    auto_commit(root, f"{slug(root.name)}: {args.message or 'save'}")
+    auto_commit(root, f"{slug(root.name)}: {args.message or 'save'}", archive=True)
+
+
+def report_sequence(value):
+    if not str(value).isascii() or not str(value).isdecimal() or int(value) < 1:
+        raise Fail(f"invalid report sequence: {value}", EXIT["usage"])
+    return int(value)
+
+
+def report_after_note(w, report):
+    note = current_note(w)
+    return note.get("report_mtime") is None or report.stat().st_mtime_ns > note["report_mtime"]
+
+
+def current_note(w):
+    return next((note for note in reversed(w.get("notes", [])) if note.get("seq") == w.get("seq")), {})
+
+
+def valid_report(lines, token):
+    return bool(token and lines and lines[-1] == token
+                and re.fullmatch(r"Status: (?:DONE|BLOCKED|FAILED) - .+", lines[0]))
+
+
+def inspect_report(root, name, seq=None):
+    if not NAME_RE.fullmatch(name):
+        raise Fail(f"invalid worker name: {name}", EXIT["usage"])
+    sd = state_dir(root)
+    current = read_ledger(root)["workers"].get(name) or {}
+    seq = current.get("seq") if seq is None else seq
+    if not seq:
+        raise Fail(f"{name}: no report sequence")
+    if current.get("seq") == seq:
+        report = Path(current["report"])
+        brief = Path(current["brief"])
+        token = current.get("token")
+    else:
+        report, brief = sd / "reports" / f"{name}-{seq}.md", sd / "briefs" / f"{name}-{seq}.md"
+        token = None
+    if not brief.is_file() or not report.is_file():
+        raise Fail(f"{name}/{seq}: brief or report missing")
+    assignment, _, footer = brief.read_text(errors="replace").partition("\n## Report\n")
+    if token is None:
+        tokens = re.findall(r"^REPORT-END-[0-9a-f]+$", footer, re.M)
+        token = tokens[0] if len(tokens) == 1 else None
+    lines = report.read_text(errors="replace").splitlines()
+    complete = bool(valid_report(lines, token)
+                    and (current.get("seq") != seq or report_after_note(current, report)))
+    sections = {"changes": [], "verification": [], "risks": []}
+    section = None
+    in_code = False
+    for line in lines[1:]:
+        if line.strip().startswith("```"):
+            in_code = not in_code
+        if in_code:
+            continue
+        heading = re.match(r"^#{1,6}\s+(.*)", line)
+        if heading:
+            section = next((key for key in sections if key in heading[1].lower()), None)
+        elif section and line.strip() and line != token and not line.strip().startswith(("```", "<", "|")):
+            sections[section].append(line.strip().lstrip("-* "))
+    references = (r"(?:https?://[^\s)>]+|\b(?:artifact|step|session|tier|ticket|pid|commit)\s+[\w.-]+"
+                  r"|(?<=`)(?:a-|st-|s-p-|w-|tl-)[\w-]+(?=`)|\b[a-f0-9]{7,64}\b)")
+    paths = r"`([\w./~+-]+(?:/[\w./~+-]+|\.[\w-]+))`"
+    named = list(dict.fromkeys(re.findall(paths, "\n".join(sections["changes"]))))
+    evidence_text = "\n".join(sections["changes"] + sections["verification"] + sections["risks"])
+    refs = list(dict.fromkeys(re.findall(references, evidence_text) + re.findall(paths, evidence_text)))
+    return {"name": name, "seq": seq, "assignment": next(
+        (line.strip("# ")[:240] for line in assignment.splitlines()
+         if line.strip() and not line.startswith("READ-ONLY task:")), ""),
+        "status": lines[0] if lines else None, "complete": complete, "brief": str(brief),
+        "report": str(report), "findings": [line[:220] for line in sections["changes"][:4]],
+        "changed_paths": named[:20], "evidence": [str(report)] + refs[:20]}
+
+
+def cmd_reports(args):
+    root = god_root()
+    reports = []
+    for item in args.reports:
+        name, sep, seq = item.partition("=")
+        reports.append(inspect_report(root, name, report_sequence(seq) if sep else None))
+    out(reports)
+
+
+def record_decision(root, key, request, report):
+    plan = state_dir(root) / "plan.md"
+    text = plan.read_text() if plan.is_file() else "# Active plan\n"
+    marker = f"<!-- herd decision {key} -->"
+    if marker in text.splitlines():
+        return
+    compact = f"- {key} {request['action']} - {request['reason']} (report: {report['report']})"
+    if request["brief"]:
+        compact += f" Next brief: {request['brief']}"
+    block = f"{marker}\n{compact}\n"
+    temp = plan.with_suffix(".decision.tmp")
+    temp.write_text(text.rstrip() + "\n\n" + block)
+    temp.replace(plan)
+
+
+def rearm_decision(root, name, seq):
+    sd = state_dir(root)
+    units = []
+    if slug(root.name) == "pekingese-showdown" and (sd / "bin/codex-report-event.py").is_file():
+        units = ["god-report-pekingese-showdown.path", "god-pending-pekingese-showdown.timer",
+                 "god-check-pekingese-showdown.timer"]
+        try:
+            result = subprocess.run(["systemctl", "--user", "start", *units], capture_output=True,
+                                    text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Fail(f"decision pending; watcher rearm failed: {error}") from error
+        if result.returncode:
+            raise Fail(f"decision pending; watcher rearm failed: {result.stderr.strip()}")
+    if seq is not None:
+        arm_worker_wait(root, name, seq)
+        units.append(f"wait:{name}/{seq}")
+    return units
+
+
+def arm_worker_wait(root, name, seq):
+    sd = state_dir(root)
+    directory = sd / "watch"
+    directory.mkdir(parents=True, exist_ok=True)
+    lockfile = directory / f"{name}.lock"
+    active = active_watcher(lockfile)
+    if active and active[1] == seq:
+        return
+    log_path = directory / f"{name}-{seq}.log"
+    reader, writer = os.pipe()
+    try:
+        try:
+            with log_path.open("a") as log:
+                proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "wait", name,
+                                         "--sequence", str(seq), "--ready-fd", str(writer)],
+                                        env={**os.environ, "GOD_ROOT": str(root)}, pass_fds=(writer,),
+                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                        start_new_session=True)
+        except OSError as error:
+            raise Fail(f"decision pending; could not start watcher for {name}/{seq}: {error}") from error
+        finally:
+            os.close(writer)
+        if select.select([reader], [], [], 5)[0] and os.read(reader, 1) == b"1":
+            return
+    finally:
+        os.close(reader)
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    active = active_watcher(lockfile)
+    if not active or active[1] != seq:
+        raise Fail(f"decision pending; watcher for {name}/{seq} did not take its lock; see {log_path}")
+
+
+def committed_decision(root, key, record, receipt):
+    if not receipt.is_file():
+        return None
+    try:
+        snapshot = json.loads(receipt.read_text())
+        commit, digests = snapshot["commit"], snapshot["files"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Fail(f"{key}: invalid checkpoint receipt {receipt}: {error}") from error
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        raise Fail(f"{key}: invalid checkpoint commit in {receipt}")
+    if not isinstance(digests, dict):
+        raise Fail(f"{key}: invalid checkpoint file digests in {receipt}")
+    if set(digests) != set(checkpoint_paths(record["files"])):
+        raise Fail(f"{key}: checkpoint receipt has a different file set")
+    result = run_git(STATE_HOME, "merge-base", "--is-ancestor", commit, "HEAD")
+    if result.returncode:
+        raise Fail(f"{key}: checkpoint {commit} is not verifiable in current Git history"
+                   + (f": {result.stderr.strip()}" if result.stderr else ""))
+    verify_checkpoint(commit, digests)
+    text = checkpoint_blob(commit, watch_path(root).relative_to(STATE_HOME))
+    if json.loads(text).get("decisions", {}).get(key) != record:
+        raise Fail(f"{key}: checkpoint journal does not match this decision")
+    return commit
+
+
+def decision_checkpoint(root, key):
+    return state_dir(root) / "watch" / f"{key.replace('/', '-')}.snapshot"
+
+
+def pending_decisions(root, data):
+    return [key for key, row in data.get("decisions", {}).items()
+            if not row.get("done") or decision_checkpoint(root, key).exists()]
+
+
+def decide(root, args):
+    name, seq = args.name, report_sequence(args.seq)
+    if not NAME_RE.fullmatch(name):
+        raise Fail(f"invalid worker name: {name}", EXIT["usage"])
+    if not args.reason.strip() or len(args.reason.splitlines()) != 1:
+        raise Fail("--reason requires one nonempty line", EXIT["usage"])
+    path = Path(args.brief).expanduser().resolve() if args.brief else None
+    request = {"action": "dispatch" if path else "park", "reason": args.reason.strip(),
+               "brief": str(path) if path else None, "read_only": args.read_only, "allow_commit": args.allow_commit}
+    if not path and (args.read_only or args.allow_commit):
+        raise Fail("dispatch flags require --dispatch", EXIT["usage"])
+    key = f"{name}/{seq}"
+    checkpoint = decision_checkpoint(root, key)
+    receipt = checkpoint.with_suffix(".receipt")
+    message = f"{slug(root.name)}: decide {key} {request['action']}"
+    with state_lock(root, "decision"), state_lock(root, f"send-{name}"):
+        agent = None
+        with state_lock(root, "jobwatch.json"):
+            data = load_watch(root)
+            decisions = data.setdefault("decisions", {})
+            record = decisions.get(key)
+            if record and record["request"] != request:
+                raise Fail(f"{key}: a different decision already exists")
+            if record and record.get("done"):
+                head = committed_decision(root, key, record, receipt)
+                if not head:
+                    if not record.get("files"):
+                        raise Fail(f"{key}: no recoverable snapshot file list")
+                    with state_lock(root, "ledger"):
+                        receipt.parent.mkdir(parents=True, exist_ok=True)
+                        head = snapshot_decision(message, record["files"], receipt)
+                checkpoint.unlink(missing_ok=True)
+                out({"decision": key, **record["done"], "commit": head, "replayed": True})
+                return
+            w = worker(root, name)
+            if any(k != key and k.startswith(f"{name}/") for k in pending_decisions(root, data)):
+                raise Fail(f"{name}: another decision is pending")
+            if w.get("seq") != seq and not (record and path and w.get("decision") == key):
+                raise Fail(f"{key}: stale sequence, current is {w.get('seq')}")
+            report = inspect_report(root, name, seq)
+            if not report["complete"]:
+                raise Fail(f"{key}: report has no valid status and end marker")
+            if not record:
+                if data["seen"].get(name, 0) >= seq:
+                    raise Fail(f"{key}: report is already acknowledged")
+                if path and not path.is_file():
+                    raise Fail(f"{path}: dispatch brief missing")
+                body = path.read_text() if path else None
+                if path and not body.strip():
+                    raise Fail(f"{path}: dispatch brief is empty")
+                if path:
+                    agent = send_agent(root, name, w, args)
+                record = decisions[key] = {"request": request, "body": body}
+                save_watch(root, data)
+        record_decision(root, key, request, report)
+        if path:
+            if w["seq"] == seq:
+                if agent is None:
+                    agent = send_agent(root, name, w, args)
+                stop_watchers(root, {name})
+                stage_send(root, name, w, record["body"], args, agent, decision=key)
+                w = worker(root, name)
+            if w.get("delivery_confirmed") != w["seq"] and not report_state(w)[0]:
+                with redirect_stdout(sys.stderr):
+                    deliver(root, name, w)
+        next_seq = w["seq"] if path else None
+        done = {"action": request["action"], "acknowledged": seq, "next_seq": next_seq,
+                "watchers": rearm_decision(root, name, next_seq)}
+        sd = state_dir(root)
+        files = [str(sd / "plan.md"), str(sd / "ledger.json"), str(watch_path(root)), report["report"], report["brief"]]
+        if path:
+            files.append(w["brief"])
+        with state_lock(root, "jobwatch.json"), state_lock(root, "ledger"):
+            checkpoint.parent.mkdir(parents=True, exist_ok=True)
+            checkpoint.touch()
+            before = load_watch(root)
+            data = {**before, **{key: dict(before[key]) for key in ("parked", "seen", "decisions")}}
+            if path:
+                data["parked"].pop(name, None)
+            else:
+                data["parked"][name] = request["reason"]
+            data["seen"][name] = max(seq, data["seen"].get(name, 0))
+            data["decisions"][key] = {"request": request, "done": done, "files": files}
+            save_watch(root, data)
+            try:
+                head = snapshot_decision(message, files, receipt)
+            except Fail:
+                save_watch(root, before)
+                raise
+            checkpoint.unlink()
+        out({"decision": key, **done, "commit": head, "replayed": False})
+
+
+def cmd_decide(args):
+    root = god_root()
+    require_god(root)
+    decide(root, args)
 
 
 def stray_report(name, w, r, workers):
@@ -965,15 +1438,16 @@ def stray_report(name, w, r, workers):
 
 def restore_strays(root, name, w):
     """revert finished reports a worker changed outside its own report, keeping each stray beside it"""
-    p = run_git(STATE_HOME, "-c", "core.quotePath=false", "status", "--porcelain")
+    sd = state_dir(root)
+    p = run_git(STATE_HOME, "-c", "core.quotePath=false", "status", "--porcelain",
+                "--untracked-files=no", "--", str((sd / "reports").relative_to(STATE_HOME)))
     if p.returncode:
         return []
     workers = read_ledger(root)["workers"]
-    sd = state_dir(root)
     mine = Path(w["report"]).resolve()
     found = []
     for line in p.stdout.splitlines():
-        if line.startswith("??"):
+        if not line.startswith(" "):
             continue
         for rel in (s.strip().strip('"') for s in line[3:].split(" -> ")):
             try:
@@ -997,50 +1471,76 @@ def restore_strays(root, name, w):
     return found
 
 
-def finish_wait(root, name, w, result):
-    try:
-        if result == "done":
-            for f in restore_strays(root, name, w):
-                print(f"warning: {name} wrote outside its own report; restored {f}, stray kept at "
-                      f"{f}.stray-{name}-{w['seq']} - tell the user", file=sys.stderr)
-            report = Path(w["report"])
-            if report.exists():
-                report.chmod(0o444)
-    except OSError:
-        pass  # a report restore must never stop the result from being recorded
-    if result in ("quiet", "stuck") and w.get("state") in ("undelivered", "unconfirmed"):
-        # a refused send must stay retryable; the wait outcome goes in its own field
-        update(root, name, last_wait=result)
-    else:
-        update(root, name, state=result)
-    auto_commit(root, f"{slug(root.name)}: wait {name} seq {w['seq']} {result}")
+def finish_wait(root, name, w, result, note=None):
+    files = []
+    with Ledger(root) as ledger:
+        current = ledger.data["workers"].get(name)
+        if not current or current.get("seq") != w["seq"]:
+            return False
+        if note is not None and (note != current_note(current)
+                                 or (result == "done" and not report_state(current)[0])):
+            return None
+        try:
+            if result == "done":
+                for f in restore_strays(root, name, w):
+                    stray = Path(f"{f}.stray-{name}-{w['seq']}")
+                    if stray.is_file():
+                        files.append(stray)
+                    print(f"warning: {name} wrote outside its own report; restored {f}, stray kept at "
+                          f"{f}.stray-{name}-{w['seq']} - tell the user", file=sys.stderr)
+                report = Path(w["report"])
+                if report.exists():
+                    files.append(report)
+                    report.chmod(0o444)
+        except OSError:
+            pass
+        if result in ("quiet", "stuck") and current.get("state") in ("undelivered", "unconfirmed"):
+            current["last_wait"] = result
+        else:
+            current["state"] = result
+    if not w.get("decision"):
+        auto_commit(root, f"{slug(root.name)}: wait {name} seq {w['seq']} {result}", *files)
+    return True
 
 
 def cmd_wait(args):
     root = god_root()
     w = worker(root, args.name)
+    sequence = getattr(args, "sequence", None)
+    ready_fd = getattr(args, "ready_fd", None)
+    if sequence is not None and sequence != w.get("seq"):
+        raise Fail(f"{args.name}: watcher sequence was replaced", EXIT["replaced"])
     if not w.get("token"):
         raise Fail(f"nothing was sent to {args.name}")
     lockfile = state_dir(root) / "watch" / f"{args.name}.lock"
     lockfile.parent.mkdir(parents=True, exist_ok=True)
     lock = open(lockfile, "a+")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if ready_fd is None else 0))
     except BlockingIOError:
         raise Fail(f"{args.name} is already watched (pid {watcher_pid(lockfile)}); exactly one wait per worker")
-    lock.truncate(0)
-    lock.write(str(os.getpid()))
-    lock.flush()
-
     def replaced(*_):
         out({"name": args.name, "result": "replaced", "note": "a newer send or herd init took over; ignore"})
         raise SystemExit(EXIT["replaced"])
 
     signal.signal(signal.SIGTERM, replaced)
-    result, extra = watch(root, args, w)
     if worker(root, args.name).get("seq") != w["seq"]:
         replaced()
-    finish_wait(root, args.name, w, result)
+    lock.truncate(0)
+    lock.write(f"{os.getpid()} {w['seq']}\n")
+    lock.flush()
+    if ready_fd is not None:
+        os.write(ready_fd, b"1")
+        os.close(ready_fd)
+    while True:
+        result, extra, note = watch(root, args, w)
+        if result == "replaced":
+            replaced()
+        saved = finish_wait(root, args.name, w, result, note)
+        if saved is False:
+            replaced()
+        if saved:
+            break
     out({"name": args.name, "seq": w["seq"], "result": result, **extra})
     if result in ("blocked", "quiet", "gone", "stuck"):
         tail = screen(w["pane"], 30, "visible" if result == "blocked" else "recent-unwrapped")
@@ -1058,15 +1558,20 @@ def watch(root, args, w):
         except HerdrError:
             failures += 1
             if failures > 8:
-                return "unreachable", {}
+                return "unreachable", {}, progress.get("note", {})
             time.sleep(min(30, 2 ** failures))  # herdr server restarting
             continue
         if verdict:
-            return verdict
+            result, extra = verdict
+            return result, extra, progress.get("note", {})
 
 
 def watch_step(root, args, w, progress):
     name = args.name
+    current = read_ledger(root)["workers"].get(name, {})
+    if current.get("seq") != w["seq"]:
+        return "replaced", {}
+    progress["note"] = current_note(current)
     agent = resolve(root, name, w)
     if agent is None:
         return "gone", {}
@@ -1075,7 +1580,7 @@ def watch_step(root, args, w, progress):
     mark = (status, hash(screen(w["pane"], 8, "visible")))
     if mark != progress["mark"]:
         progress.update(mark=mark, at=time.monotonic())
-    complete, line = report_state(w)
+    complete, line = report_state(current)
     turned = (agent.get("completion_seq") or 0) > w.get("baseline", 0) or status == "unknown"
     if complete and turned and status in ("idle", "done", "unknown") and not busy_in_background(w):
         if agent_wait(name, ["working", "blocked"], 5000) == "timeout":
@@ -1088,7 +1593,11 @@ def watch_step(root, args, w, progress):
             agent_wait(name, ["working", "blocked"], 60000)
             return None
         if agent_wait(name, ["working", "blocked"], args.quiet * 1000) == "timeout":
-            complete, line = report_state(w)
+            current = read_ledger(root)["workers"].get(name, {})
+            if current.get("seq") != w["seq"]:
+                return "replaced", {}
+            progress["note"] = current_note(current)
+            complete, line = report_state(current)
             if complete:
                 return "done", {"status": line, "report": w["report"]}
             return "quiet", {
@@ -1280,7 +1789,7 @@ def report_text(led):
     except OSError:
         text = ""
     token = led.get("token") or "\0"
-    complete = bool(re.search(r"^" + re.escape(token) + r"\s*$", text, re.M))
+    complete = bool(valid_report(text.splitlines(), token) and report_after_note(led, Path(path)))
     return text, complete, text.split("\n", 1)[0][:200]
 
 
@@ -1297,6 +1806,8 @@ def check_items(root, data, panes, procs, now, free_gb, avail_gb):
     cfg, jobs = data["config"], track_jobs(data, procs, now)
     ledger = read_ledger(root)["workers"]
     act, info = [], []
+    act.extend(f"ACTION decision {key} pending: re-run the same herd decide command"
+               for key in sorted(pending_decisions(root, data)))
     for pid, entry in sorted(jobs.items()):
         if entry.get("handled") or procs.start(pid) == entry.get("start"):
             if not entry.get("handled") and entry.get("role") == "holder" and entry.get("log"):
@@ -1343,7 +1854,7 @@ def check_items(root, data, panes, procs, now, free_gb, avail_gb):
             continue
         if complete:
             if seq > data["seen"].get(name, 0):
-                act.append(f"REPORT {name} seq {seq} unread: {status} (herd check --ack {name} once acted on)")
+                act.append(f"REPORT {name} seq {seq} unread: {status} (herd check --ack {name} {seq} once acted on)")
             elif status.startswith("Status: BLOCKED"):
                 live = live_jobs(data, procs, name, text)
                 if live:
@@ -1387,12 +1898,27 @@ def memory_gb():
 
 def cmd_check(args):
     root = god_root()
+    if args.ack and not NAME_RE.fullmatch(args.ack[0]):
+        raise Fail("invalid worker name", EXIT["usage"])
+    send_lock = state_lock(root, f"send-{args.ack[0]}") if args.ack else nullcontext()
+    with send_lock, state_lock(root, "jobwatch.json"):
+        check(root, args)
+
+
+def check(root, args):
     data = load_watch(root)
     mutating = bool(args.ack or args.park or args.unpark or args.handled)
     code = 0
     if args.ack:
-        seq = int(args.ack[1]) if len(args.ack) > 1 else (read_ledger(root)["workers"][args.ack[0]].get("seq") or 0)
-        data["seen"][args.ack[0]] = seq
+        name = args.ack[0]
+        current = worker(root, name)
+        seq = report_sequence(args.ack[1]) if len(args.ack) == 2 else None
+        if not seq or current.get("seq") != seq or not inspect_report(root, name, seq)["complete"]:
+            raise Fail(f"{name}: acknowledge a complete current report with its exact sequence")
+        decision = data.get("decisions", {}).get(f"{name}/{seq}")
+        if decision and f"{name}/{seq}" in pending_decisions(root, data):
+            raise Fail(f"{name}/{seq}: resume the pending decision to acknowledge it")
+        data["seen"][name] = max(seq, data["seen"].get(name, 0))
     elif args.park:
         data["parked"][args.park[0]] = " ".join(args.park[1:])
     elif args.unpark:
@@ -1430,7 +1956,10 @@ def cmd_check(args):
         code = 1 if any(line.startswith(("ACTION", "STUCK", "REPORT")) for line in act) else 0
     save_watch(root, data)
     if mutating:
-        auto_commit(root, f"{slug(root.name)}: check")
+        files = [watch_path(root)]
+        if args.ack:
+            files.extend([current["brief"], current["report"]])
+        auto_commit(root, f"{slug(root.name)}: check", *files)
     if code:
         raise SystemExit(code)
 
@@ -1443,6 +1972,13 @@ def cmd_read(args):
 def cmd_close(args):
     root = god_root()
     require_god(root)
+    worker(root, args.name)
+    with state_lock(root, f"send-{args.name}"):
+        require_no_decision(root, args.name)
+        close_worker(root, args)
+
+
+def close_worker(root, args):
     w = worker(root, args.name)
     agent = agent_get(w["pane"])
     if agent and not args.force:
@@ -1469,7 +2005,7 @@ def cmd_close(args):
         removed = True
     with Ledger(root) as ledger:
         ledger.data["workers"].pop(args.name, None)
-    auto_commit(root, f"{slug(root.name)}: close {args.name}")
+    auto_commit(root, f"{slug(root.name)}: close {args.name}", *assignment_files(w, True))
     out({"name": args.name, "closed": True, "worktree_removed": removed, "branch": w.get("branch"),
          "worktree": str(path) if w["topology"] == "worktree" and not removed else None})
 
@@ -1519,14 +2055,15 @@ def session_hook(hook):
 
 def fleet_lines(root):
     """(lines, needs attention) of herd check, for the session hook and herd init"""
-    data = load_watch(root)
-    cfg, procs, now = data["config"], Procs(), time.time()
-    try:
-        free_gb = shutil.disk_usage(cfg["disk"]).free / 2**30
-    except OSError:
-        free_gb = float("inf")
-    act, info, finished = check_items(root, data, fleet(root), procs, now, free_gb, memory_gb())
-    save_watch(root, data)
+    with state_lock(root, "jobwatch.json"):
+        data = load_watch(root)
+        cfg, procs, now = data["config"], Procs(), time.time()
+        try:
+            free_gb = shutil.disk_usage(cfg["disk"]).free / 2**30
+        except OSError:
+            free_gb = float("inf")
+        act, info, finished = check_items(root, data, fleet(root), procs, now, free_gb, memory_gb())
+        save_watch(root, data)
     lines = [f"# Fleet check ({time.strftime('%H:%MZ', time.gmtime(now))})"]
     lines += act
     lines += ["  " + line for line in info]
@@ -1761,6 +2298,12 @@ def self_test():
     check("opencode typed text over bare bars reads as a draft",
           submission.opencode_composer(done_draft) == "fix the flaky test Build auto · GLM-5.3-Flash Z.AI Coding Plan")
     check("opencode no box at all reads as unknown", submission.opencode_composer(["hello", "world"]) is None)
+    # OpenCode 2.3.2 keeps the sent brief on screen as a barred block above the reply
+    after_task = (SKILL_DIR / "fixtures/opencode-composer-after-task.txt").read_text().splitlines()
+    check("opencode sent brief above an empty box reads as empty", submission.opencode_composer(after_task) == "")
+    sent_block = after_task[:[i for i, line in enumerate(after_task) if "Read and carry out" in line][-1] + 1]
+    check("opencode draft under a sent brief reads the typed line",
+          submission.opencode_composer(sent_block + ["     Build · DeepSeek V4.1 Flash Free · 45.3s · 108.6 tok/s"] + done_draft) == "fix the flaky test Build auto · GLM-5.3-Flash Z.AI Coding Plan")
     pi_screen = (SKILL_DIR / "fixtures/pi-composer-empty.txt").read_text().splitlines()
     check("pi empty composer reads as empty",
           submission.composer(lambda *a, **k: "\n".join(pi_screen), {"agent": "pi", "pane_id": "p1"}) == "")
@@ -1897,6 +2440,8 @@ def self_test():
                 ledger.data["god"] = {"pane": "9"}
                 for n in ("re-send", "re-seq", "re-stray", "re-lock", "re-c", "re-hull-rupture"):
                     ledger.data["workers"][n] = {"seq": 0}
+                ledger.data["workers"]["re-stray"]["seq"] = 2
+                ledger.data["workers"]["re-c"]["seq"] = 1
 
             seq = stage_send(root, "re-send", {"seq": 0, "session": "s0"}, "First task\n", ns)
             check("send writes the brief for the next seq",
@@ -1913,7 +2458,7 @@ def self_test():
 
             (sd / "reports/re-stray-1.md").write_text("good report\n")
             (sd / "plan.md").write_text("plan\n")
-            auto_commit(root, "proj: wait re-stray seq 1 done")
+            auto_commit(root, "proj: wait re-stray seq 1 done", archive=True)
             (sd / "reports/re-stray-1.md").write_text("clobbered\n")
             (sd / "plan.md").write_text("plan v2\n")
             (sd / "reports/re-stray-2.md").write_text("Status: DONE - x\nREPORT-END-abc123\n")
@@ -1928,14 +2473,15 @@ def self_test():
             check("wait leaves the god's plan.md alone", (sd / "plan.md").read_text() == "plan v2\n")
             check("wait warns about the stray write", "wrote outside its own report" in err.getvalue())
             check("wait commits the landed report and the restore",
-                  "proj: wait re-stray seq 2 done" in commits() and clean())
+                  "proj: wait re-stray seq 2 done" in commits()
+                  and run_git(STATE_HOME, "status", "--porcelain").stdout.strip() == "M proj/plan.md")
             check("finished report becomes read-only",
                   not (sd / "reports/re-stray-2.md").stat().st_mode & 0o222)
 
             (sd / "briefs").mkdir(parents=True, exist_ok=True)
             (sd / "briefs/draft-x.md").write_text("draft v1\n")
             (sd / "reports/b-2.md").write_text("Status: partial\n")
-            auto_commit(root, "proj: baseline")
+            auto_commit(root, "proj: baseline", archive=True)
             with Ledger(root) as ledger:
                 ledger.data["workers"]["b"] = {"seq": 2, "state": "working",
                                                "report": str(sd / "reports/b-2.md")}
@@ -1952,7 +2498,7 @@ def self_test():
                   "wrote outside its own report" not in err.getvalue())
 
             (sd / "reports/re-hull-rupture-1.md").write_text("seq 1 report\n")
-            auto_commit(root, "proj: wait re-hull-rupture seq 1 done")
+            auto_commit(root, "proj: wait re-hull-rupture seq 1 done", archive=True)
             with Ledger(root) as ledger:
                 ledger.data["workers"]["re-hull-rupture"].update(
                     seq=8, state="working", report=str(sd / "reports/re-hull-rupture-8.md"))
@@ -1972,7 +2518,7 @@ def self_test():
                 ledger.data["workers"]["re-wait"] = {"seq": 1, "state": "undelivered",
                                                      "report": str(sd / "reports/re-wait-1.md")}
             (sd / "reports/re-wait-1.md").write_text("quiet report\n")
-            auto_commit(root, "proj: wait re-wait seq 1 baseline")
+            auto_commit(root, "proj: wait re-wait seq 1 baseline", archive=True)
             finish_wait(root, "re-wait", {"seq": 1, "state": "undelivered",
                                          "report": str(sd / "reports/re-wait-1.md")}, "quiet")
             finish_wait(root, "re-wait", {"seq": 1, "state": "undelivered",
@@ -1980,6 +2526,7 @@ def self_test():
             check("a quiet or stuck wait keeps a refused send retryable",
                   read_ledger(root)["workers"]["re-wait"]["state"] == "undelivered"
                   and read_ledger(root)["workers"]["re-wait"]["last_wait"] == "stuck")
+            update(root, "re-wait", state="working")
             finish_wait(root, "re-wait", {"seq": 1, "state": "working",
                                          "report": str(sd / "reports/re-wait-1.md")}, "quiet")
             check("a quiet wait still settles a working worker",
@@ -2023,7 +2570,24 @@ def self_test():
                     "brief": str(sd / "briefs/re-busy-1.md")}
             (sd / "reports/re-note-2.md").write_text("Status: partial\n")
             (sd / "reports/re-note-2.md").chmod(0o444)
-            auto_commit(root, "proj: send re-note seq 2")
+            auto_commit(root, "proj: send re-note seq 2", archive=True)
+
+            preserved = sd / "reports/re-note-2.md"
+            preserved.chmod(0o644)
+            preserved.write_text("latest pre-amendment evidence\n")
+            with Ledger(root) as ledger:
+                sibling = sd / "briefs/re-busy-1.md"
+                sibling.write_text("interleaved assignment\n")
+                sibling_note = sd / "briefs/re-busy-1-note-1.md"
+                sibling_note.write_text("interleaved amendment\n")
+                ledger.data["workers"]["re-busy"]["notes"] = [
+                    {"seq": 1, "path": str(sibling_note)}]
+            unrelated = sd / "evidence"
+            unrelated.write_text("already staged\n")
+            run_git(STATE_HOME, "add", "--", str(unrelated))
+            scratch = sd / "scratch"
+            scratch.mkdir()
+            run_git(scratch, "init", "-q")
 
             note_args = argparse.Namespace(force=False, read_only=False, allow_commit=False)
             note_src = Path(tmp) / "draft-note.md"
@@ -2085,6 +2649,15 @@ def self_test():
                 check("a note reopens the landed report for the amendment",
                       (sd / "reports/re-note-2.md").stat().st_mode & 0o200)
                 check("a note leaves the worker matching its report", after["state"] == "working")
+                check("amendment checkpoints the original report and concurrent assignment",
+                      all(checkpoint_blob("HEAD", path.relative_to(STATE_HOME)) == path.read_bytes()
+                          for path in [preserved, sibling, sibling_note]))
+                check("routine checkpoints preserve unrelated index entries and skip unborn repos",
+                      run_git(STATE_HOME, "diff", "--cached", "--name-only").stdout.strip() == "proj/evidence"
+                      and run_git(STATE_HOME, "ls-tree", "HEAD", "--", "proj/scratch").stdout == "")
+                unrelated.unlink()
+                run_git(STATE_HOME, "rm", "--cached", "--", "proj/evidence")
+                shutil.rmtree(scratch)
                 check("a note commits like a send",
                       "proj: send re-note seq 2 note 1" in commits()
                       and "proj: send re-note seq 2 note 1 delivered" in commits() and clean())
@@ -2207,6 +2780,11 @@ def main():
     p.add_argument("--retry", action="store_true", help="check or recover an unconfirmed delivery without pasting again")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_send)
+    p = sub.add_parser("reconcile-first-prompt", help="reconcile an uncertain start using an exact Codex transcript")
+    p.add_argument("name")
+    p.add_argument("seq")
+    p.add_argument("--session", required=True, metavar="ID")
+    p.set_defaults(fn=cmd_reconcile_first_prompt)
     p = sub.add_parser("relay", help="send an explicitly authorized callback to an exact session without state commits")
     p.add_argument("session")
     p.add_argument("message_file")
@@ -2215,13 +2793,28 @@ def main():
     p = sub.add_parser("save", help="commit the state dir now, after your own brief or plan.md edits")
     p.add_argument("-m", "--message", help="what changed")
     p.set_defaults(fn=cmd_save)
+    p = sub.add_parser("reports", help="summarize one or more current or historical reports")
+    p.add_argument("reports", nargs="+", metavar="NAME[=SEQ]")
+    p.set_defaults(fn=cmd_reports)
+    p = sub.add_parser("decide", help="record and acknowledge a report, then park or dispatch")
+    p.add_argument("name")
+    p.add_argument("seq")
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument("--park", action="store_true")
+    action.add_argument("--dispatch", dest="brief", metavar="BRIEF")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--read-only", action="store_true")
+    p.add_argument("--allow-commit", action="store_true")
+    p.set_defaults(fn=cmd_decide, force=False)
     p = sub.add_parser("wait", help="block until the worker reports, blocks, idles or dies")
     p.add_argument("name")
+    p.add_argument("--sequence", type=int, help=argparse.SUPPRESS)
+    p.add_argument("--ready-fd", type=int, help=argparse.SUPPRESS)
     p.add_argument("--quiet", type=int, default=300, help="seconds settled without a report")
     p.add_argument("--stuck", type=int, default=30, help="minutes without any screen change")
     p.set_defaults(fn=cmd_wait)
     p = sub.add_parser("check", help="every open item of the fleet: unread reports, sends, jobs, disk, memory")
-    p.add_argument("--ack", nargs="+", metavar="NAME", help="mark a report read, optionally at SEQ")
+    p.add_argument("--ack", nargs=2, metavar=("NAME", "SEQ"), help="acknowledge the exact complete current report")
     p.add_argument("--park", nargs=2, metavar=("NAME", "WHY"), help="keep an open item quiet for this reason")
     p.add_argument("--unpark", metavar="NAME")
     p.add_argument("--handled", metavar="PID", help="a heavy-lock job of this pid needs nothing more")

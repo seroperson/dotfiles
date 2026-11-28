@@ -61,10 +61,19 @@ def opencode_composer(lines):
     lines starting with the heavy bar; the placeholder, the model/status line
     and bare bars left after a finished task all mean an empty composer; None
     means there is no opencode box on screen at all"""
-    box = [line.lstrip().lstrip("┃").strip() for line in lines
-           if line.lstrip().startswith("┃")]
-    if not box:
+    # OpenCode 2.3.2 draws a sent message with the same bar, so only the last run of bars is the box
+    runs, run = [], []
+    for line in lines:
+        if line.lstrip().startswith("┃"):
+            run.append(line)
+        elif run:
+            runs.append(run)
+            run = []
+    if run:
+        runs.append(run)
+    if not runs:
         return None
+    box = [line.lstrip().lstrip("┃").strip() for line in runs[-1]]
     content = [line for line in box
                if line.strip() and not re.search(r"Ask anything", line)
                and not re.match(r"^[A-Za-z]+ auto\b", line)]
@@ -138,14 +147,14 @@ def transcript(agent):
         return paths[0] if len(paths) == 1 else None
 
 
-def contains_text(value, text):
+def contains_text(value, text, *, exact=False):
     # TUIs trim or pad pasted lines with whitespace, so containment beats equality
     if isinstance(value, str):
-        return text in value
+        return value.strip() == text.strip() if exact else text in value
     if isinstance(value, list):
-        return any(contains_text(part, text) for part in value)
+        return any(contains_text(part, text, exact=exact) for part in value)
     if isinstance(value, dict):
-        return any(contains_text(value.get(key), text) for key in ("text", "content", "input", "message"))
+        return any(contains_text(value.get(key), text, exact=exact) for key in ("text", "content", "input", "message"))
     return False
 
 
@@ -194,16 +203,9 @@ def _json_or_none(raw):
         return None
 
 
-def receipt(call, record, text):
-    agent = locate(call, record["identity"]["value"], record["identity"])
-    if record["identity"]["agent"] == "opencode":
-        found = opencode_receipt(agent, text)
-        if found:
-            return found
-    record["pane"] = agent["pane_id"]
-    path = transcript(agent)
+def transcript_receipt(path, text, baseline=None, *, exact=False):
+    baseline = baseline or {}
     if path and path.is_file():
-        baseline = record.get("transcript") or {}
         stat = path.stat()
         if not baseline or (str(path) == baseline["path"] and stat.st_ino == baseline["inode"] and stat.st_size >= baseline["offset"]):
             with path.open("rb") as stream:
@@ -218,13 +220,26 @@ def receipt(call, record, text):
                     payload = event.get("payload") or {}
                     message = event.get("message") or {}
                     item = payload.get("item") or {}
-                    if event.get("type") == "event_msg" and payload.get("type") == "item_completed" and item.get("type") == "UserMessage" and contains_text(item.get("content"), text):
+                    if event.get("type") == "event_msg" and payload.get("type") == "item_completed" and item.get("type") == "UserMessage" and contains_text(item.get("content"), text, exact=exact):
                         return "submitted", "Codex UserMessage item receipt"
-                    if event.get("type") == "response_item" and payload.get("role") == "user" and contains_text(payload.get("content"), text):
+                    if event.get("type") == "response_item" and payload.get("role") == "user" and contains_text(payload.get("content"), text, exact=exact):
                         return "submitted", "user input history receipt"
-                    if (event.get("type") == "event_msg" and payload.get("type") == "user_message" and contains_text(payload.get("message"), text)) or (
-                        (event.get("type") in ("user", "message") and message.get("role") == "user") and contains_text(message.get("content"), text)):
+                    if (event.get("type") == "event_msg" and payload.get("type") == "user_message" and contains_text(payload.get("message"), text, exact=exact)) or (
+                        (event.get("type") in ("user", "message") and message.get("role") == "user") and contains_text(message.get("content"), text, exact=exact)):
                         return "submitted", "transcript user-message receipt"
+
+
+def receipt(call, record, text):
+    agent = locate(call, record["identity"]["value"], record["identity"])
+    if record["identity"]["agent"] == "opencode":
+        found = opencode_receipt(agent, text)
+        if found:
+            return found
+    record["pane"] = agent["pane_id"]
+    path = transcript(agent)
+    found = transcript_receipt(path, text, record.get("transcript"))
+    if found:
+        return found
     if record["identity"]["agent"] == "codex":
         for key, raw in queue(record["identity"]["value"]).items():
             if key not in record.get("queue_ids", []):

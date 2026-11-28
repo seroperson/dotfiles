@@ -314,9 +314,12 @@ class SubmissionTests(unittest.TestCase):
     def test_quiet_wait_keeps_refused_sends_retryable(self):
         with patch.object(herd, "herdr", self.transport), patch.object(herd, "STATE_HOME", self.root / "god"), \
                 patch.object(herd, "auto_commit"), patch.object(herd, "update") as update:
+            with herd.Ledger(self.root) as ledger:
+                ledger.data["workers"]["worker"] = {"seq": 1, "state": "undelivered"}
             herd.finish_wait(self.root, "worker", {"seq": 1, "state": "undelivered",
                                                    "report": "/tmp/report.md"}, "quiet")
-            self.assertEqual(update.call_args.kwargs, {"last_wait": "quiet"})
+            self.assertEqual(herd.worker(self.root, "worker"),
+                             {"seq": 1, "state": "undelivered", "last_wait": "quiet"})
             w = {"session": "session-a", "brief": "/tmp/unique-task-1.md", "seq": 1,
                  "report": "/tmp/report.md", "state": "undelivered"}
             herd.retry_send(self.root, "worker", w)
@@ -330,13 +333,15 @@ class SubmissionTests(unittest.TestCase):
             self.assertEqual((len(self.transport.prompts), len(self.transport.keys)), (1, 0))
             herd.finish_wait(self.root, "worker", {"seq": 1, "state": "unconfirmed",
                                                    "report": "/tmp/report.md"}, "stuck")
-            self.assertEqual(update.call_args.kwargs, {"last_wait": "stuck"})
+            self.assertEqual(herd.worker(self.root, "worker")["last_wait"], "stuck")
+            with herd.Ledger(self.root) as ledger:
+                ledger.data["workers"]["worker"]["state"] = "working"
             herd.finish_wait(self.root, "worker", {"seq": 1, "state": "working",
                                                    "report": "/tmp/report.md"}, "quiet")
-            self.assertEqual(update.call_args.kwargs, {"state": "quiet"})
+            self.assertEqual(herd.worker(self.root, "worker")["state"], "quiet")
             herd.finish_wait(self.root, "worker", {"seq": 1, "state": "undelivered",
                                                    "report": "/tmp/report.md"}, "done")
-            self.assertEqual(update.call_args.kwargs, {"state": "done"})
+            self.assertEqual(herd.worker(self.root, "worker")["state"], "done")
 
     def test_null_session_send_is_undelivered_then_retry_delivers(self):
         w = {"session": None, "pane": "pane-a", "kind": "codex", "brief": "/tmp/unique-task-1.md",
@@ -656,6 +661,7 @@ class FreshCodexTests(unittest.TestCase):
              "brief": "/tmp/unique-task-1.md", "seq": 4, "report": "/tmp/report.md", "state": "sending"}
         with patch.object(herd, "load_profiles", return_value=self.PROFILES), \
                 patch.object(herd, "worker_pids", return_value=[4321]), \
+                patch.object(herd.Procs, "start", return_value="birth-a"), \
                 patch.object(herd, "terminate", side_effect=lambda pid: setattr(transport, "release_polls", 0) or True), \
                 patch.object(herd.time, "sleep"), \
                 patch.object(herd, "STATE_HOME", self.root / "god"), \
@@ -673,9 +679,9 @@ class FreshCodexTests(unittest.TestCase):
             "--timeout", "120000", "--", "--model", "gpt-6.2-sol",
             "Read and carry out the task in /tmp/unique-task-1.md. Its Report section says how to finish."])
         self.assertEqual(self.transport.prompts, [])
-        self.assertIn({"session": "session-a", "started_working": True},
-                      [c.kwargs for c in update.call_args_list])
-        self.assertEqual(update.call_args.kwargs, {"state": "working"})
+        self.assertEqual(update.call_args.kwargs, {"state": "working", "session": "session-a",
+                                                 "started_working": True, "delivery_confirmed": 4,
+                                                 "first_prompt_phase": "accepted"})
         self.assertEqual(printed.call_args.args[0]["session"], "session-a")
         self.assertEqual(printed.call_args.args[0]["delivery"], "submitted")
 
@@ -701,13 +707,114 @@ class FreshCodexTests(unittest.TestCase):
         self.assertEqual(len(self.transport.starts), 1)
         self.assertEqual(self.transport.prompts, [])
 
+    def test_crash_after_first_prompt_recovers_original_receipt_from_ledger(self):
+        w = {"session": None, "pane": "pane-a", "kind": "codex", "profile": "sol", "decision": "worker/3",
+             "brief": "/tmp/unique-task-1.md", "seq": 4, "report": "/tmp/report.md", "state": "sending"}
+        with patch.object(herd, "load_profiles", return_value=self.PROFILES), \
+                patch.object(herd, "worker_pids", return_value=[4321]), \
+                patch.object(herd.Procs, "start", return_value="birth-a"), \
+                patch.object(herd, "terminate", side_effect=lambda pid: setattr(self.transport, "release_polls", 0) or True), \
+                patch.object(herd.time, "sleep"), patch.object(herd, "STATE_HOME", self.root / "god"), \
+                patch.object(herd, "herdr", self.transport):
+            with herd.Ledger(self.root) as ledger:
+                ledger.data["workers"]["worker"] = w.copy()
+
+            def interrupted(*_):
+                persisted = herd.worker(self.root, "worker")
+                self.assertEqual((persisted["first_prompt"], persisted["state"]), (4, "unconfirmed"))
+                self.assertEqual(persisted["first_prompt_phase"], "issued")
+                self.assertEqual(len(self.transport.starts), 1)
+                raise RuntimeError("crash after start and before receipt")
+
+            with patch.object(herd, "recover_first_prompt", side_effect=interrupted):
+                with self.assertRaisesRegex(RuntimeError, "crash after start"):
+                    herd.deliver(self.root, "worker", w)
+            with patch.object(herd, "agent_get", return_value=None):
+                with self.assertRaisesRegex(herd.Fail, "no visible session receipt"):
+                    herd.retry_send(self.root, "worker", herd.worker(self.root, "worker"))
+            self.assertEqual(herd.worker(self.root, "worker")["state"], "unconfirmed")
+            args = argparse.Namespace(name="worker", seq=4, session="absent")
+            with patch.object(herd, "god_root", return_value=self.root), patch.object(herd, "require_god"):
+                with self.assertRaisesRegex(herd.Fail, "no user-message receipt"):
+                    herd.cmd_reconcile_first_prompt(args)
+                args.session = "session-a"
+                raw = self.transport.path.read_text()
+                self.transport.path.write_text(raw.replace("Read and carry out", "Quoted: Read and carry out"))
+                with self.assertRaisesRegex(herd.Fail, "no user-message receipt"):
+                    herd.cmd_reconcile_first_prompt(args)
+                self.transport.path.write_text(raw)
+                herd.cmd_reconcile_first_prompt(args)
+            self.assertEqual(herd.worker(self.root, "worker")["delivery_confirmed"], 4)
+        self.assertEqual(len(self.transport.starts), 1)
+        self.assertEqual(self.transport.prompts, [])
+
     def test_readiness_timeout_with_the_line_working_is_delivered(self):
         self.transport.start_timeout = True
         update, printed = self.deliver()
         self.assertEqual(len(self.transport.starts), 1)
-        self.assertEqual(update.call_args.kwargs, {"state": "working"})
+        self.assertEqual(update.call_args.kwargs["state"], "working")
         self.assertEqual(printed.call_args.args[0]["delivery"], "submitted")
         self.assertTrue(any(c.kwargs.get("state") == "working" for c in update.call_args_list))
+
+    def prelaunch_retry(self, interruption):
+        w = {"session": None, "pane": "pane-a", "kind": "codex", "profile": "sol", "decision": "worker/3",
+             "brief": "/tmp/unique-task-1.md", "seq": 4, "report": "/tmp/report.md", "state": "sending"}
+        old_alive = True
+
+        def terminate(_pid):
+            nonlocal old_alive
+            if interruption == "signal" and stopped.call_count == 1:
+                return False
+            old_alive = False
+            self.transport.release_polls = 0
+            return True
+
+        real_wait = herd.wait_agent_released
+        start_attempts = 0
+
+        def wait(pane):
+            self.assertTrue(real_wait(pane))
+            if interruption == "crash" and released.call_count == 1:
+                raise RuntimeError("crash before issuing start")
+            return True
+
+        def transport(*args, **kwargs):
+            nonlocal start_attempts
+            if args[:2] == ("agent", "start"):
+                start_attempts += 1
+                if interruption == "client" and start_attempts == 1:
+                    raise FileNotFoundError("herdr executable unavailable")
+            return self.transport(*args, **kwargs)
+
+        with patch.object(herd, "load_profiles", return_value=self.PROFILES), \
+                patch.object(herd, "worker_pids", side_effect=lambda *_: [4321] if old_alive else []), \
+                patch.object(herd.Procs, "start", side_effect=lambda *_: "birth-a" if old_alive else None), \
+                patch.object(herd, "terminate", side_effect=terminate) as stopped, \
+                patch.object(herd, "wait_agent_released", side_effect=wait) as released, \
+                patch.object(herd.time, "sleep"), patch.object(herd, "STATE_HOME", self.root / "god"), \
+                patch.object(herd, "herdr", transport):
+            with herd.Ledger(self.root) as ledger:
+                ledger.data["workers"]["worker"] = w.copy()
+            error = RuntimeError if interruption == "crash" else herd.Fail
+            with self.assertRaises(error):
+                herd.deliver(self.root, "worker", w)
+            current = herd.worker(self.root, "worker")
+            self.assertEqual((current["state"], current["first_prompt_phase"]), ("undelivered", "prepare"))
+            self.assertEqual(self.transport.starts, [])
+            herd.retry_send(self.root, "worker", current)
+            self.assertEqual(herd.worker(self.root, "worker")["delivery_confirmed"], 4)
+            self.assertEqual(stopped.call_count, 2 if interruption == "signal" else 1)
+        self.assertEqual(len(self.transport.starts), 1)
+        self.assertEqual(self.transport.prompts, [])
+
+    def test_crash_before_issuing_start_resumes_with_original_process_gone(self):
+        self.prelaunch_retry("crash")
+
+    def test_sigterm_failure_retries_the_original_process(self):
+        self.prelaunch_retry("signal")
+
+    def test_missing_herdr_client_proves_start_was_not_executed(self):
+        self.prelaunch_retry("client")
 
 
 class PITransport(Transport):

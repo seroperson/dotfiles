@@ -42,12 +42,14 @@ fmt_minutes() {
   fi
 }
 
-# the billing vendor decides, not the model name: GLM or DeepSeek through OpenCode Go, Zen or OpenRouter bills flat
+# the billing vendor decides, not the model name: GLM through OpenCode Go, anything through Zen or OpenRouter bills flat
 peak_schedule() {
-  local provider=${1,,} url=${2,,}
+  local provider=${1,,} url=${2,,} model=${3,,}
   case $provider in
     deepseek) echo ds_peak; return ;;
     zai | zai-* | zhipuai*) echo glm_peak; return ;;
+    # opencode.ai/inference/go/v1/models lists the 2x multiplier for both DeepSeek models only
+    opencode-go) [[ $model == deepseek* ]] && echo ds_peak; return ;;
   esac
   case $url in
     *://api.deepseek.com*) echo ds_peak ;;
@@ -57,9 +59,10 @@ peak_schedule() {
 
 decide() {
   local now=${PEAK_GUARD_NOW:-$(date +%s)} peak vendor charge
-  peak=$(peak_schedule "${1:-}" "${2:-}")
+  peak=$(peak_schedule "${1:-}" "${2:-}" "${3:-}")
   [[ -n $peak ]] && peak_at "$peak" "$now" || return 0
   if [[ $peak == ds_peak ]]; then vendor=DeepSeek charge=price; else vendor=z.ai charge=credits; fi
+  [[ ${1,,} == opencode-go ]] && charge=allowance
   printf 'Stopped: %s peak hours bill 2x %s for another %s. Wait for off-peak, or switch to a model from another provider\n' \
     "$vendor" "$charge" "$(fmt_minutes "$(until_flip "$peak" "$now")")"
 }
@@ -68,9 +71,9 @@ decide() {
 
 if [[ ${1:-} == --test ]]; then
   fail=0
-  check() { # name, epoch, provider, base-url, expected output substring or "" for silence
+  check() { # name, epoch, provider, base-url, expected output substring or "" for silence, model
     local out
-    out=$(PEAK_GUARD_NOW=$2 decide "$3" "$4")
+    out=$(PEAK_GUARD_NOW=$2 decide "$3" "$4" "${6:-}")
     if [[ -z $5 && -z $out ]] || [[ -n $5 && $out == *"$5"* ]]; then
       echo "  ok   $1"
     else
@@ -92,6 +95,9 @@ if [[ ${1:-} == --test ]]; then
   check "friday peak counts to its end"   "$fri_0930" zai "" "for another 30m"
   check "saturday is off-peak"            "$sat_0700" zai "" ""
   check "glm through opencode go"         "$wed_0730" opencode-go "https://opencode.ai/zen/go/v1" ""
+  check "deepseek through opencode go"    "$wed_0730" opencode-go "https://opencode.ai/inference/go/openai/v1" "DeepSeek peak hours bill 2x allowance for another 2h30m" deepseek-v4.1-flash
+  check "glm on go by model name"         "$wed_0730" opencode-go "https://opencode.ai/inference/go/openai/v1" "" glm-5.3-flash
+  check "deepseek on go between windows"  "$wed_0515" opencode-go "https://opencode.ai/inference/go/openai/v1" "" deepseek-v4.1-flash
   check "custom provider on deepseek api" "$wed_0730" my-ds "https://api.deepseek.com/anthropic" "DeepSeek peak"
   check "custom provider on z.ai api"     "$wed_0730" glm "https://api.z.ai/api/coding/paas/v4" "z.ai peak"
   check "no provider at all"              "$wed_0730" "" "" ""

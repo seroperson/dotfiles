@@ -10,8 +10,6 @@ pi="$HOME/.nix-profile/bin/pi"
 # speak-like-you-eat is claudish for pi; both wrappers pin the same switch off,
 # so `CLAUDISH_ENABLED=1 pi` is what brings the rewrites back (see pi/patches)
 export CLAUDISH_ENABLED="${CLAUDISH_ENABLED:-0}"
-# pi's execPath is the compiled binary, not node: pi-browser-use spawns its MCP subprocess with it
-export PI_BROWSER_USE_NODE="${PI_BROWSER_USE_NODE:-$HOME/.nix-profile/bin/node}"
 case "$1" in
 update | install | uninstall | remove)
   "$pi" "$@"
@@ -97,10 +95,6 @@ update | install | uninstall | remove)
     fi
   elif [ -n "$preset_model" ] && [ "$has_model" = 0 ]; then
     args+=(--provider "$preset_provider" --model "$preset_model")
-  fi
-  # settings.json keeps pi-browser-use installed but unloaded, BROWSER_MCP=1 (pi-browser) opts in
-  if [ "${BROWSER_MCP:-}" = 1 ]; then
-    args+=(-e "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/npm/node_modules/pi-browser-use")
   fi
   exec "$pi" "${args[@]}"
   ;;

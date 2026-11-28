@@ -3,8 +3,8 @@
 # claude-god, pi-god, omp-god or codex-god [--tab] [--resume] [agent args...]
 #
 # --tab opens a new tab in the focused pane's cwd first (prefix+ctrl+g runs claude-god).
-# --resume reopens this project's god session by name on claude, or opens the agent's
-# own picker on the others. GOD_MODEL / GOD_EFFORT override the model and effort.
+# --resume reopens the registered Claude session, or opens the Codex picker
+# GOD_MODEL / GOD_EFFORT override defaults, including deliberate Astra escalation
 
 set -euo pipefail
 
@@ -29,7 +29,10 @@ if [ "${1:-}" = "--tab" ]; then
   pane=$(herdr tab create ${cwd:+--cwd "$cwd"} --label god --focus | jq -r '.result.root_pane.pane_id')
   # typing before zsh's line editor is up can lose the command, so wait for the prompt to draw
   herdr pane wait-output "$pane" --regex '\S' --source visible --timeout 10000 >/dev/null || true
-  herdr pane run "$pane" "$kind$(printf ' %q' "$@")" >/dev/null
+  launch=()
+  [ -z "${GOD_MODEL:-}" ] || launch+=("GOD_MODEL=$GOD_MODEL")
+  [ -z "${GOD_EFFORT:-}" ] || launch+=("GOD_EFFORT=$GOD_EFFORT")
+  herdr pane run "$pane" "env $(printf '%q ' "${launch[@]+"${launch[@]}"}" "$kind" "$@")" >/dev/null
   exit 0
 fi
 
@@ -52,6 +55,15 @@ if [ "${1:-}" = "--resume" ] && [ $# -eq 1 ] && [ "$agent" = claude ]; then
   session=$("$herd" root --session)
   set -- --resume "${session:-god-$(basename "$GOD_ROOT" | sed 's/^\.//')}"
 fi
+if [ "$agent" = codex ]; then
+  case "${1:-}" in
+    --resume | -r | resume)
+      shift
+      set -- resume "$@"
+      ;;
+    --continue) shift; set -- resume --last "$@" ;;
+  esac
+fi
 
 relay='For explicitly authorized coordinator or peer callbacks, write the message to a file and use `herd relay <exact-session-id> <message-file>`. Require a message-specific receipt. Queued or accepted_while_busy does not mean a new turn started. Do not use raw pane send-text/send-keys or treat an agent_prompted response as application acceptance. An unconfirmed result must be checked or recovered without pasting again.'
 
@@ -65,8 +77,10 @@ esac
 # `--` keeps a variadic option passed through (--add-dir a b) from swallowing the kickoff
 kickoff=('Run `herd init`, give me a short summary of the fleet, then wait for my instructions.')
 for arg in "$@"; do
-  case $arg in -r | --resume | -c | --continue) kickoff=() ;; esac
+  case $arg in -r | --resume | --continue) kickoff=() ;; esac
+  if [ "$agent" != codex ] && [ "$arg" = -c ]; then kickoff=(); fi
 done
+if [ "$agent" = codex ] && [ "${1:-}" = resume ]; then kickoff=(); fi
 if [ "$agent" = codex ] && [ ${#kickoff[@]} -gt 0 ]; then
   # codex takes one positional prompt, so doctrine and kickoff ride in it together
   kickoff=("$(printf '%s\n\n%s\n\n%s' "$("$herd" prompt)" "$relay" "${kickoff[0]}")")
@@ -96,8 +110,9 @@ case $agent in
     exec "$agent" --model "$model" ${doctrine[@]+"${doctrine[@]}"} "$@" ${kickoff[@]+"${kickoff[@]}"}
     ;;
   codex)
-    cfg=()
-    [ -n "${GOD_EFFORT:-}" ] && cfg=(-c "model_reasoning_effort=\"$GOD_EFFORT\"")
-    exec codex --model "$model" ${cfg[@]+"${cfg[@]}"} "$@" ${kickoff[@]+"${kickoff[@]}"}
+    resume=()
+    if [ "${1:-}" = resume ]; then resume=(resume); shift; fi
+    cfg=(-c "model_reasoning_effort=\"${GOD_EFFORT:-medium}\"")
+    exec codex ${resume[@]+"${resume[@]}"} --model "$model" "${cfg[@]}" "$@" ${kickoff[@]+"${kickoff[@]}"}
     ;;
 esac

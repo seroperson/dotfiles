@@ -6,9 +6,117 @@
   },
   "providers": {
     // the catalog looks for ZHIPU_API_KEY, which would also list z.ai's pay-as-you-go zai provider
-    "zai-coding-plan": { "settings": { "apiKey": "{env:ZAI_API_KEY}" } },
-    // the wrapper hands the key to Go only, so the opencode provider stays signed out and lists just Zen's free models
-    "opencode-go": { "settings": { "apiKey": "{env:OPENCODE_GO_KEY}" } }
+    "zai-coding-plan": {
+      "settings": { "apiKey": "{env:ZAI_API_KEY}" },
+      // provider-watch.py --sync-context keeps every model above 400k at 400k between these marks
+      "models": {
+        // context-cap:start zai-coding-plan
+        "glm-5.2": { "limit": { "context": 400000 } },
+        "glm-5.2-highspeed": { "limit": { "context": 400000 } },
+        "glm-5.3": { "limit": { "context": 400000 } },
+        "glm-5.3-flash": { "limit": { "context": 400000 } },
+        "glm-5.3-highspeed": { "limit": { "context": 400000 } },
+        "glm-5.4": { "limit": { "context": 400000 } }
+        // context-cap:end
+      }
+    },
+    "opencode-go": {
+      "settings": { "apiKey": "{env:OPENCODE_GO_KEY}" },
+      "models": {
+        // context-cap:start opencode-go
+        "beam-free": { "limit": { "context": 400000 } },
+        "claude-haiku-5-5": { "limit": { "context": 400000 } },
+        "deepseek-v4-pro": { "limit": { "context": 400000 } },
+        "deepseek-v4.1-flash": { "limit": { "context": 400000 } },
+        "gemini-4-argon": { "limit": { "context": 400000 } },
+        "glm-5.3": { "limit": { "context": 400000 } },
+        "glm-5.3-flash": { "limit": { "context": 400000 } },
+        "gpt-5.6-luna": { "limit": { "context": 400000 } },
+        "gpt-6-luna": { "limit": { "context": 400000 } },
+        "grok-4.7": { "limit": { "context": 400000 } },
+        "hungerg-free": { "limit": { "context": 400000 } },
+        "hy4": { "limit": { "context": 400000 } },
+        "hy4-flash-free": { "limit": { "context": 400000 } },
+        "hy4-preview": { "limit": { "context": 400000 } },
+        "kimi-k3": { "limit": { "context": 400000 } },
+        "kimi-k3.1-pro": { "limit": { "context": 400000 } },
+        "longcat-2.5": { "limit": { "context": 400000 } },
+        "mimo-v2.6-flash": { "limit": { "context": 400000 } },
+        "mimo-v2.6-pro": { "limit": { "context": 400000 } },
+        "minimax-m3": { "limit": { "context": 400000 } },
+        "minimax-m3.1-flash": { "limit": { "context": 400000 } },
+        "muse-spark-1.2-contributor": { "limit": { "context": 400000 } },
+        "muse-spark-1.3-contributor": { "limit": { "context": 400000 } },
+        "qwen3.7-plus": { "limit": { "context": 400000 } },
+        "qwen3.8-flash": { "limit": { "context": 400000 } },
+        "qwen3.8-max": { "limit": { "context": 400000 } },
+        "qwen4-max": { "limit": { "context": 400000 } },
+        "step-5-preview": { "limit": { "context": 400000 } }
+        // context-cap:end
+      }
+    },
+    "opencode": {
+      "models": {
+        // context-cap:start opencode
+        "beam-free": { "limit": { "context": 400000 } },
+        "claude-fable-5": { "limit": { "context": 400000 } },
+        "claude-fable-5-1": { "limit": { "context": 400000 } },
+        "claude-fable-5-2": { "limit": { "context": 400000 } },
+        "claude-haiku-5-5": { "limit": { "context": 400000 } },
+        "claude-opus-4-6": { "limit": { "context": 400000 } },
+        "claude-opus-4-7": { "limit": { "context": 400000 } },
+        "claude-opus-4-8": { "limit": { "context": 400000 } },
+        "claude-opus-5": { "limit": { "context": 400000 } },
+        "claude-opus-5-5": { "limit": { "context": 400000 } },
+        "claude-sonnet-4-5": { "limit": { "context": 400000 } },
+        "claude-sonnet-4-6": { "limit": { "context": 400000 } },
+        "claude-sonnet-5": { "limit": { "context": 400000 } },
+        "claude-sonnet-5-5": { "limit": { "context": 400000 } },
+        "deepseek-v4-pro": { "limit": { "context": 400000 } },
+        "deepseek-v4.1-flash": { "limit": { "context": 400000 } },
+        "gemini-3.5-flash": { "limit": { "context": 400000 } },
+        "gemini-3.5-flash-lite": { "limit": { "context": 400000 } },
+        "gemini-3.6-flash": { "limit": { "context": 400000 } },
+        "gemini-3.7-flash": { "limit": { "context": 400000 } },
+        "gemini-3.8-flash": { "limit": { "context": 400000 } },
+        "gemini-4-argon": { "limit": { "context": 400000 } },
+        "gemini-4-carbon": { "limit": { "context": 400000 } },
+        "gemini-4-hydrogen": { "limit": { "context": 400000 } },
+        "gemini-4-neon": { "limit": { "context": 400000 } },
+        "glm-5.3": { "limit": { "context": 400000 } },
+        "glm-5.3-flash": { "limit": { "context": 400000 } },
+        "gpt-5.4": { "limit": { "context": 400000 } },
+        "gpt-5.4-pro": { "limit": { "context": 400000 } },
+        "gpt-5.5": { "limit": { "context": 400000 } },
+        "gpt-5.5-pro": { "limit": { "context": 400000 } },
+        "gpt-5.6-luna": { "limit": { "context": 400000 } },
+        "gpt-5.6-sol": { "limit": { "context": 400000 } },
+        "gpt-5.6-terra": { "limit": { "context": 400000 } },
+        "gpt-6-astra": { "limit": { "context": 400000 } },
+        "gpt-6-luna": { "limit": { "context": 400000 } },
+        "gpt-6-luna-decision": { "limit": { "context": 400000 } },
+        "gpt-6-sol": { "limit": { "context": 400000 } },
+        "gpt-6.1-sol": { "limit": { "context": 400000 } },
+        "gpt-6.2-astra": { "limit": { "context": 400000 } },
+        "gpt-6.2-sol": { "limit": { "context": 400000 } },
+        "grok-4.5": { "limit": { "context": 400000 } },
+        "grok-4.6": { "limit": { "context": 400000 } },
+        "grok-4.7": { "limit": { "context": 400000 } },
+        "hy4-flash-free": { "limit": { "context": 400000 } },
+        "kimi-k3": { "limit": { "context": 400000 } },
+        "kimi-k3.1-pro": { "limit": { "context": 400000 } },
+        "minimax-m3": { "limit": { "context": 400000 } },
+        "mistral-large-4": { "limit": { "context": 400000 } },
+        "muse-ember-1.0": { "limit": { "context": 400000 } },
+        "muse-spark-1.2": { "limit": { "context": 400000 } },
+        "muse-spark-1.3": { "limit": { "context": 400000 } },
+        "muse-wonder-1.0": { "limit": { "context": 400000 } },
+        "nemotron-3.5-super-vl-free": { "limit": { "context": 400000 } },
+        "qwen3.8-flash": { "limit": { "context": 400000 } },
+        "seaglass-alpha-free": { "limit": { "context": 400000 } }
+        // context-cap:end
+      }
+    }
   },
   // nix owns the binary
   "update": "disable"

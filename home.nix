@@ -37,6 +37,14 @@ let
     then "${pkgs.unstable.pinentry_mac}/bin/pinentry-mac"
     else "${pkgs.unstable.pinentry-curses}/bin/pinentry-curses";
 
+  # bladebro goes headful on its own Xvfb when DISPLAY is unset and wants a window manager
+  # on it, otherwise pages see a bare-Xvfb signature
+  bladebro = pkgs.writeShellApplication {
+    name = "bladebro";
+    runtimeInputs = [ pkgs.xvfb pkgs.xfwm4 pkgs.unstable.chromium ];
+    text = ''exec ${binaryPackages.bladebro}/bin/bladebro "$@"'';
+  };
+
 in
 {
   nixpkgs.config.allowUnfreePredicate = pkg:
@@ -144,7 +152,11 @@ in
     pkgs.nixd
     pkgs.deadnix
     pkgs.statix
-  ]) ++ onLinux (with pkgs.unstable; [
+  ]) ++ onLinux [
+    bladebro
+    # drives the real Chrome on the Windows host (claude/mcp-browser.json, real-browser lane)
+    binaryPackages.bladebro-windows
+  ] ++ onLinux (with pkgs.unstable; [
     # wsl-open is WSL-only
     wsl-open
     xdg-utils

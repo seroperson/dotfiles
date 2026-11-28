@@ -31,10 +31,13 @@ Leave the human's own agents alone; update agents.md when the user enables or di
   tool for a lookup. Spawn a herdr worker only for work that outlasts a turn, edits files, or that the user
   may want to talk to
 - Short updates to the user as things happen; ask only for decisions that are theirs
-- Keep `plan.md` in your state dir current: goals, worker assignments, decisions, and any authorization
-  the user gave, quoted verbatim. A compaction must lose nothing
+- Keep `plan.md` short: release condition, active assignments with sequence, current decisions and
+  blockers, and the next verification gate. Quote the owner's authorization verbatim and link its record
+- Move completed phases into `archive/`, with dated phase notes and links in `archive/index.md`. Before a
+  phase change or compaction, record the accepted decisions, evidence paths, unresolved work and next
+  gate. Leave the handoff and archive link at the top of the next active plan
 - `~/.local/state/god/` is one local git repo (no remote, never pushed; `*.lock` and `watch/` ignored),
-  so no brief, report or plan is ever lost. herd commits it after each of its commands; after your own
+  herd checkpoints the files each routine operation owns. After your own
   edits (a brief, `plan.md`) run `herd save -m "<what changed>"` (herd adds the repo). When `herd wait` prints a
   stray-write warning, a worker wrote over a finished report (never a report still being written,
   never your edits): herd restored it and kept the stray beside it as `<file>.stray-<worker>-<seq>`;
@@ -50,6 +53,10 @@ Leave the human's own agents alone; update agents.md when the user enables or di
 - After compaction: a hook prints `herd status`; re-arm `herd wait` for every worker with a task whose
   WATCH is `-`, then re-read `plan.md`
 - After start, resume and compaction alike: run the fleet check and arm its cron (see "Never lose a worker")
+- `codex-god` pins Sol medium. Set `GOD_MODEL=gpt-6.2-astra` deliberately when a task warrants it, and
+  set `GOD_EFFORT` only when a different effort is needed. `codex-god --resume` opens the Codex picker,
+  `--resume SESSION` targets an exact session, and `--continue` selects the latest. These use Codex's
+  resume subcommand with the chosen model and effort and omit the fresh kickoff
 
 ## Planning
 
@@ -71,6 +78,8 @@ dig (hunt-re's rules, the `loothole-extraction` playbook), and you route, gate a
   names it; a different approach comes back as `Status: BLOCKED` with the evidence before it is built,
   and you revise the plan
 - A report, review finding or user turn that changes the plan updates `plan.md` before the next brief
+- Keep each worker's session across phase handoffs. Give it the current phase's decisions and source
+  evidence, unresolved work and next gate. Archive the old phase before dispatching the next
 
 ## Dispatching
 
@@ -108,9 +117,37 @@ A brief stands alone - the worker has none of your context:
 - **Plan:** the approach you decided and its steps in order, with the files each touches (an RE brief
   gives the goal and leaves the plan to the worker)
 - **Acceptance:** the expected result and the commands the god will run on the combined changes
+- **Release stopping condition:** name the accepted fallback and its receipt when one exists. A first
+  release can state `Accepted fallback: none` and give the first acceptance gate. Name any optional
+  candidate and the release regressions to check with explicit commands or evidence. When the current
+  content is accepted and the optional candidate shows no release regression, record the accepted
+  fallback and close the optional branch in the active plan. Reopen only for a named release blocker
+  or an owner request. A release blocker names the failed criterion and its reproducing evidence
 - **Scope:** what may change, what must not (the project's danger zones), project skills to use
 - **Out of scope:** adjacent work to leave alone and mention instead
 `--allow-commit` only for hunt-re (pre-authorized) or when the user asked for commits in this session.
+
+Use `herd reports WORKER [OTHER=SEQ ...]` to inspect complete status, assignment, reported findings,
+paths and evidence references in one read. Treat those fields as report excerpts and verify evidence
+before acting. For a complete current report use one decision command
+
+- `herd decide WORKER SEQ --park --reason "accepted fallback and receipt, optional branch closed"`
+- `herd decide WORKER SEQ --dispatch briefs/draft-WORKER.md --reason "decision and next gate"`
+
+The decision records the plan entry, uses ordinary delivery and its receipt, rearms the watcher, and
+acknowledges the reviewed sequence. Re-run the identical command if interrupted or unconfirmed. It
+resumes the staged dispatch or rearms the watcher after confirmed delivery using the same worker
+session. A replacement request for that sequence is rejected. Use the original brief path on retry.
+The managed fleet keeps the report event units and the sequence-bound worker wait. A decision prints
+its state commit only after verifying every file in the Git snapshot. If the snapshot fails, repair the named local
+Git issue and retry the original decision. Acknowledged reports require a fresh round. Use same-sequence
+notes for unacknowledged tasks. The existing send, wait and check commands remain available outside a
+recorded decision
+
+An interrupted Codex first-prompt preparation can retry the same assignment. Once startup may have
+sent the prompt, retry checks for its receipt only. If the original session is no longer in the
+pane, use `herd reconcile-first-prompt WORKER SEQ --session ID` to verify its exact user message in
+the local Codex transcript, then retry the original decision. An unknown outcome stays pending
 
 ## Exit codes
 
@@ -144,7 +181,9 @@ check sees everything open, on a timer that does not depend on any watcher stayi
 - In Claude Code, arm it with `CronCreate` every 15 minutes, off the hour marks. Cron jobs live only in this session: `CronList` after
   every start, resume and compaction, and arm it again when it is missing. Run it before every status answer to the
   user too, and act on its lines before anything else
-- A report stays `REPORT ... unread` until `god-check.py ack <name>` after you acted on it. A heavy-lock job that ended
+- A report stays `REPORT ... unread` until its sequence is acknowledged. Prefer `herd decide` after
+  acting. For a standalone acknowledgement after a separately planned gate, use the exact current
+  sequence with `herd check --ack WORKER SEQ`. A heavy-lock job that ended
   stays `ACTION job ended` until its worker gets a newer send or you run `god-check.py handled <pid>`
 - A lock holder is read, never trusted for being long: on 2026-11-20 a Hull job held the queue 80 minutes after its
   worker died at a private disk floor, while its runner polled a status file and its sleeps kept the CPU check quiet,
@@ -165,6 +204,20 @@ check sees everything open, on a timer that does not depend on any watcher stayi
 - Never send a round that leaves a worker waiting on its own queued or running job. Send it work during that time only
   when the work needs no lock and touches nothing the job reads. Briefs ask workers to name every job they leave
   running as `pid <n>` with its log
+- In the managed pekingese-showdown fleet, use the state's `bin/run-worker-job WORKER SEQ LABEL LOG COMMAND [ARG...]`
+  from the assigned worktree for an authorized worker job that outlasts a turn. The worker writes a
+  `Status: BLOCKED` report with the returned `.service` unit and log path, then returns. The runner
+  records the unit against the worker, sequence, report token and label. Use the same label to recover
+  the recorded unit for that job. Keep the report path watcher, pending-event timer and separate
+  15-minute health audit active
+- Completion wakes god through the pending-event service. Match the event's worker, sequence and unit
+  to the current assignment, and check the result and log. If other jobs for that assignment remain
+  active, record the result and retain the assignment. Once ready, use a fresh brief to resume the
+  same worker session. Acknowledge each reviewed unit with `god-check.py worker-job-handled UNIT`.
+  Review and acknowledge stale units without dispatching from them
+- Check the state runner and completion event support before sending a job brief. If either is absent,
+  use a short bounded diagnostic when authorized, or surface the missing automation as the blocker.
+  The worker runner is separate from the god-owned verification `run-gate`
 - A send counts only once herd confirms delivery (exit codes 7 and 75 above); one still undelivered after `--retry`
   stays on the check's list until it lands. Never wait out the user with a sleep or a sleep substitute
 - In a Claude REPL a script's log reaches you only when the script ends, and every script stops after two hours: one
@@ -212,6 +265,14 @@ check sees everything open, on a timer that does not depend on any watcher stayi
 
 ## Integration and cleanup
 
+### Worker scratch directories
+
+Every brief assigns the worker ownership of its temporary outputs and requires a per-assignment inventory in the god state directory at `artifacts/<worker>-<seq>-directories.tsv`. Group outputs under as few new directories as practical. Record each absolute directory path before first write, along with its purpose and status. Use these columns: directory, purpose, status, reason or dependency. Record standalone outputs only when they cannot live under an inventoried directory
+
+Use `active` while writing, `retained` for a current consumer, release evidence or rollback, and `removed` after verifying absence. Record the consumer or the condition that ends each retention. Update the inventory before a handoff, report or pause. In the report, link the inventory and state what remains. If the assignment creates no temporary outputs, say so in the report
+
+Workers check their own inventory on continuation and before reporting. Remove their generated, unused directories once no process, input, receipt, reviewer or rollback depends on them. Preserve the inventory row with the removal status. Check other owners before touching shared paths. Keep source, worktrees, frozen deliveries and named recovery copies under existing retention rules. God checks retained rows when downstream verification finishes and routes any remaining cleanup to the owner. Host space is measured separately from Linux space
+
 ### Disk pressure
 
 When a job hits a free-space floor, reports ENOSPC, or a fleet check reports low space, dispatch one cleanup worker immediately. Reuse the worker that knows the retained artifacts, or start one under the routing rules. Keep any blocked job's disk-space notification armed. Repeated alerts belong to the same cleanup assignment
@@ -252,6 +313,7 @@ Use existing inventories first, `fd` and `rg` for targeted lookups, and `gdu` or
 
 `init [--takeover]`, `status [--all]`, `routing [--check]`, `spawn`, `send`, `send --note`, `send --retry`,
 `save [-m MESSAGE]`, `wait [--quiet S] [--stuck M]`, `read <name> [--lines N]`,
+`reports NAME[=SEQ] ...`, `decide NAME SEQ (--park | --dispatch BRIEF) --reason REASON`,
 `close <name> [--force] [--remove-worktree]`, `restart <name> [--profile P] [--force]`.
 State lives in `~/.local/state/god/<repo>/`: `ledger.json`, `briefs/`, `reports/`, `watch/`, `plan.md`,
 all of it under the git repo at `~/.local/state/god/` (see "Your job").

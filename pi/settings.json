@@ -35,6 +35,141 @@
       },
       "deepseek/deepseek-v4-pro": {
         "reserveTokens": 600000
+      },
+      "opencode-go/beam-free": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/claude-haiku-5-5": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/deepseek-v4-pro": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/deepseek-v4.1-flash": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/gemini-4-argon": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/glm-5.3": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/glm-5.3-flash": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/gpt-5.6-luna": {
+        "reserveTokens": 650000
+      },
+      "opencode-go/gpt-6-luna": {
+        "reserveTokens": 650000
+      },
+      "opencode-go/grok-4.7": {
+        "reserveTokens": 100000
+      },
+      "opencode-go/hungerg-free": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/hy4": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/hy4-flash-free": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/hy4-preview": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/kimi-k3": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/kimi-k3.1-pro": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/longcat-2.5": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/mimo-v2.6-flash": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/mimo-v2.6-pro": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/minimax-m3": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/minimax-m3.1-flash": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/muse-spark-1.2-contributor": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/muse-spark-1.3-contributor": {
+        "reserveTokens": 648576
+      },
+      "opencode-go/qwen3.7-plus": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/qwen3.8-flash": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/qwen3.8-max": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/qwen4-max": {
+        "reserveTokens": 600000
+      },
+      "opencode-go/step-5-preview": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-fable-5": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-fable-5-1": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-haiku-5-5": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-opus-4-6": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-opus-4-7": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-opus-4-8": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-opus-5": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-opus-5-5": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-sonnet-4-6": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-sonnet-5": {
+        "reserveTokens": 600000
+      },
+      "anthropic/claude-sonnet-5-5": {
+        "reserveTokens": 600000
+      },
+      "moonshotai-cn/kimi-k3": {
+        "reserveTokens": 648576
+      },
+      "moonshotai-cn/kimi-k3.1-pro": {
+        "reserveTokens": 648576
+      },
+      "moonshotai-cn/kimi-k3.1-pro-highspeed": {
+        "reserveTokens": 648576
+      },
+      "moonshotai/kimi-k3": {
+        "reserveTokens": 648576
+      },
+      "moonshotai/kimi-k3.1-pro": {
+        "reserveTokens": 648576
+      },
+      "moonshotai/kimi-k3.1-pro-highspeed": {
+        "reserveTokens": 648576
       }
     }
   },
@@ -58,17 +193,9 @@
     "npm:pi-subagents",
     "npm:speak-like-you-eat",
     "git:github.com/fitchmultz/pi-change-working-dir@v0.6.0",
-    {
-      "source": "npm:pi-browser-use",
-      "extensions": [],
-      "skills": []
-    },
     "npm:typebox",
     "npm:pi-anti-repeat"
   ],
-  "pi-browser-use": {
-    "executablePath": "/home/seroperson/.local/share/bin/chromium-cdp"
-  },
   "editorPaddingX": 2,
   "hideThinkingBlock": true,
   "showCacheMissNotices": true,

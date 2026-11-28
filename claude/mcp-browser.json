@@ -16,6 +16,19 @@
         "--no-performance-crux",
         "--executable-path=/home/seroperson/.local/share/bin/chromium-cdp"
       ]
+    },
+    "bladebro": {
+      "type": "stdio",
+      "command": "/home/seroperson/.nix-profile/bin/bladebro.exe",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "BLADE_NO_UPDATE_CHECK": "1"
+      },
+      "exposure": "direct",
+      "timeout": 180,
+      "description": "Agent browser driver on the Windows host; the real-browser lane runs a clone of your Chrome profile, so it is signed in where you are"
     }
   }
 }
