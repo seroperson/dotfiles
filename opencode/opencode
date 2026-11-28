@@ -14,7 +14,7 @@ export OPENCODE_CLI_CONFIG_CONTENT='{"theme":{"name":"catppuccin"},"keybinds":{"
 # OpenCode v2 reads MCP servers only from its own config, so Claude Code's ride in on the top layer
 dir=$PWD
 [[ -d ${1:-} ]] && dir=${1:A}
-if config=$(python3 "${0:A:h}/claude-mcp.py" "$dir"); then
+if config=$(bun "${0:A:h}/../pi/extensions/lib/claude-mcp.ts" --opencode "$dir"); then
   export OPENCODE_CONFIG_CONTENT=$config
 fi
 # a running background server would ignore the per-alias OPENCODE_CONFIG_CONTENT, so every TUI gets its own

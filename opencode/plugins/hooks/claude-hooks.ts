@@ -1,0 +1,1 @@
+../../../pi/extensions/lib/claude-hooks.ts

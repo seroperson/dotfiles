@@ -77,28 +77,28 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/rtk-rewrite.sh"
+            "command": "$HOME/.claude/hooks/rtk-rewrite.sh"
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/dcg-guard.sh",
+            "command": "$HOME/.claude/hooks/dcg-guard.sh",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-sleep.sh"
+            "command": "$HOME/.claude/hooks/no-sleep.sh"
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/bg-chain-guard.sh"
+            "command": "$HOME/.claude/hooks/bg-chain-guard.sh"
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh"
+            "command": "$HOME/.claude/hooks/no-path-flake.sh"
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
+            "command": "$HOME/.claude/hooks/atuin-hook.sh claude-code"
           }
         ]
       },
@@ -107,7 +107,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd edit-guard || true",
+            "command": "test -f $HOME/.claude/skills/god/herd && python3 $HOME/.claude/skills/god/herd edit-guard || true",
             "timeout": 10
           }
         ]
@@ -117,7 +117,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-browser-screenshot.sh"
+            "command": "$HOME/.claude/hooks/no-browser-screenshot.sh"
           }
         ]
       },
@@ -126,16 +126,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun /home/seroperson/.claude/hooks/comment-guard.ts",
+            "command": "bun $HOME/.claude/hooks/comment-guard.ts",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh"
+            "command": "$HOME/.claude/hooks/no-path-flake.sh"
           },
           {
             "type": "command",
-            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd edit-guard || true",
+            "command": "test -f $HOME/.claude/skills/god/herd && python3 $HOME/.claude/skills/god/herd edit-guard || true",
             "timeout": 10
           }
         ]
@@ -145,7 +145,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /home/seroperson/.claude/hooks/subagent-model-guard.py",
+            "command": "python3 $HOME/.claude/hooks/subagent-model-guard.py",
             "timeout": 10
           }
         ]
@@ -157,7 +157,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
+            "command": "$HOME/.claude/hooks/atuin-hook.sh claude-code"
           }
         ]
       }
@@ -168,7 +168,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh claude-code"
+            "command": "$HOME/.claude/hooks/atuin-hook.sh claude-code"
           }
         ]
       }
@@ -179,7 +179,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash '/home/seroperson/.claude/hooks/herdr-agent-state.sh' session",
+            "command": "bash \"$HOME/.claude/hooks/herdr-agent-state.sh\" session",
             "timeout": 10
           }
         ]
@@ -189,7 +189,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /home/seroperson/.claude/hooks/compact-restore.py",
+            "command": "python3 \"$HOME/.claude/hooks/compact-restore.py\"",
             "timeout": 10
           }
         ]
@@ -199,7 +199,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test -f /home/seroperson/.claude/skills/god/herd && python3 /home/seroperson/.claude/skills/god/herd session-hook || true",
+            "command": "test -f $HOME/.claude/skills/god/herd && python3 $HOME/.claude/skills/god/herd session-hook || true",
             "timeout": 20
           }
         ]
@@ -211,7 +211,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh '/home/seroperson/.claude/hooks/herdr-tab-name.sh'",
+            "command": "sh \"$HOME/.claude/hooks/herdr-tab-name.sh\"",
             "timeout": 10
           }
         ]
@@ -221,7 +221,7 @@
   "enableArtifact": false,
   "statusLine": {
     "type": "command",
-    "command": "sh /home/seroperson/.claude/statusline-usagebar",
+    "command": "sh \"$HOME/.claude/statusline-usagebar\"",
     "padding": 0
   },
   "enabledPlugins": {

@@ -14,15 +14,7 @@
     package = binaryPackages.omp;
 
     settings = {
-      # foreign user-level roots are opt-in: this pulls ~/.claude/CLAUDE.md in
-      # as the user context file plus Claude skills, hooks, MCP servers and
-      # marketplace plugins, so the Claude side is wired without any duplication
-      enabledProviders = [ "claude" ];
-
-      # the claude discovery provider alone does not cover the shared skills
-      # dir; this is omp's own switch for ~/.claude/skills
-      skills.enableClaudeUser = true;
-
+      # no claude discovery provider: upstream is dropping it, and home.nix links the rules and skills into ~/.omp/agent directly
       # mirrors pi's settings.json: only the two coding-plan providers
       enabledModels = [
         "zai/*"
@@ -94,15 +86,11 @@
         };
       };
 
-      # omp discovers Claude skills and MCP servers itself; these two pi
-      # extensions would load the same data a second time. zai-usage and
-      # session-name paint pi-starship chips that omp's usage segment and its
-      # band title already cover. herdr-tab-name stays on: it sniffs the agent
-      # kind from the session store, so omp panes get their renames and worktree
-      # labels reported under --agent omp
+      # zai-usage and session-name paint pi-starship chips that omp's usage
+      # segment and its band title already cover. herdr-tab-name stays on: it
+      # sniffs the agent kind from the session store, so omp panes get their
+      # renames and worktree labels reported under --agent omp
       disabledExtensions = [
-        "extension-module:claude-skills"
-        "extension-module:claude-mcp"
         "extension-module:zai-usage"
         "extension-module:session-name"
       ];

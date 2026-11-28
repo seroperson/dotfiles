@@ -160,12 +160,18 @@ nix-repl> :lf ./
 nix-repl> builtins.attrNames homeConfigurations.seroperson
 ```
 
-## 🧠 Agent skills
+## 🧠 Agent setup
 
-Claude Code, `pi`, `omp`, `opencode`, `zcode`, `codex` and `hermes` share one skill set through
-`~/.claude/skills`, a plain directory for hand-written skills (`omp` reaches it
-through its `claude` discovery provider, enabled in `nix/omp.nix`; OpenCode v2
-reads it natively).
+One source per concern, linked or bridged into every harness by `home.nix`:
+
+| Concern | Source | How it reaches the harnesses |
+| --- | --- | --- |
+| Rules | `claude/AGENTS.md` | linked under each harness's own user-level name (`CLAUDE.md` for Claude Code, `AGENTS.md` for the rest, appended to hermes' `SOUL.md`) |
+| Skills | `~/.claude/skills`, a plain directory for hand-written skills | native in Claude Code and OpenCode v2, linked into `~/.codex/skills` and `~/.omp/agent/skills`, listed for `pi`, `zcode` and `hermes` |
+| Shell and edit guards | `claude/hooks/*` | run as hooks from `claude/settings.json`, `codex/hooks.json` and `zcode/config.json`, registered for hermes in `nix/hermes.nix`; `pi`, `omp` and OpenCode call the same scripts through `pi/extensions/lib/claude-hooks.ts` |
+| MCP servers | Claude Code's own config (`~/.claude.json`, `.mcp.json`) | merged for `pi`, `omp` and OpenCode by `pi/extensions/lib/claude-mcp.ts`; codex keeps its `[mcp_servers]` in `config.toml` |
+
+`just check` runs every test and self-check in the repo that runs on Linux.
 
 ### God orchestrator
 

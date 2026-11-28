@@ -11,7 +11,7 @@ let
     '';
   };
   # absolute, because the shell-hook consent entries below must match verbatim
-  dcgHook = "${hermesHome}/agent-hooks/dcg-guard.sh";
+  dcgHook = "${lib.removeSuffix "/" config.home.homeDirectory}/.claude/hooks/dcg-guard.sh --native-dir";
   tabNameHook = "${hermesHome}/agent-hooks/herdr-tab-name.sh";
 
   # untracked (machine-based.* in .gitignore): ZAI_API_KEY, TELEGRAM_BOT_TOKEN
@@ -226,9 +226,6 @@ in
     home.file.".local/share/bin/hermes" = {
       source = fileReference ../hermes/hermes;
     };
-    home.file.".hermes/agent-hooks/dcg-guard.sh" = {
-      source = fileReference ../hermes/agent-hooks/dcg-guard.sh;
-    };
     home.file.".hermes/agent-hooks/herdr-tab-name.sh" = {
       source = fileReference ../hermes/agent-hooks/herdr-tab-name.sh;
     };
@@ -238,7 +235,7 @@ in
     };
     # no global AGENTS.md slot in hermes, so the shared rules follow its default persona
     home.file.".hermes/SOUL.md".text =
-      builtins.readFile "${hermesAgent}/SOUL.md" + "\n\n" + builtins.readFile ../claude/CLAUDE.md
+      builtins.readFile "${hermesAgent}/SOUL.md" + "\n\n" + builtins.readFile ../claude/AGENTS.md
       + "\n\n" + builtins.readFile ../hermes/projects.md;
   };
 }

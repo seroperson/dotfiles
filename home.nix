@@ -190,8 +190,9 @@ in
   # files are linked here - credentials, history, projects and plugins stay
   # machine-local. Symlinked rather than generated so each agent can still write
   # back (Claude Code's /config, pi's /settings and `pi install`) into the repo.
+  # one rules file under each harness's own name: Claude Code reads CLAUDE.md, the rest AGENTS.md
   home.file.".claude/CLAUDE.md" = {
-    source = fileReference ./claude/CLAUDE.md;
+    source = fileReference ./claude/AGENTS.md;
   };
   # reference-only: nothing loads this into context, CLAUDE.md just points at it
   home.file.".claude/RTK.md" = {
@@ -301,6 +302,13 @@ in
     source = fileReference ./pi/extensions;
     recursive = true;
   };
+  # omp's own user slots for the rules and skills: it reads AGENTS.md and skills from ~/.omp/agent, and the claude discovery provider is going away upstream
+  home.file.".omp/agent/AGENTS.md" = {
+    source = fileReference ./claude/AGENTS.md;
+  };
+  home.file.".omp/agent/skills".source =
+    config.lib.file.mkOutOfStoreSymlink
+      "${pkgs.lib.removeSuffix "/" homeDirectory}/.claude/skills";
   # omp's stencil.so catalog has no glm-5.4, so declare it against the same zai endpoint
   home.file.".omp/agent/models.yml" = {
     source = fileReference ./omp/models.yml;
@@ -320,10 +328,9 @@ in
     source = fileReference ./pi/pi-starship.toml;
   };
 
-  # pi's global instruction file is AGENTS.md; point it at the Claude Code one so
-  # both agents read a single set of rules
+  # pi's global instruction file is AGENTS.md, the one rules file every agent reads
   home.file.".pi/agent/AGENTS.md" = {
-    source = fileReference ./claude/CLAUDE.md;
+    source = fileReference ./claude/AGENTS.md;
   };
 
   # pi manages its extension tree itself (settings.json npm:<pkg> entries,
@@ -363,7 +370,7 @@ in
   # zcode reads AGENTS.md only - never CLAUDE.md - so its user-scope
   # instructions point at the same file pi and Claude Code use
   home.file.".zcode/AGENTS.md" = {
-    source = fileReference ./claude/CLAUDE.md;
+    source = fileReference ./claude/AGENTS.md;
   };
   # config.json references these by path, as claude/hooks does
   home.file.".zcode/hooks" = {
@@ -388,7 +395,7 @@ in
     source = fileReference ./codex/hooks.json;
   };
   home.file.".codex/AGENTS.md" = {
-    source = fileReference ./claude/CLAUDE.md;
+    source = fileReference ./claude/AGENTS.md;
   };
   # codex has no config key for extra skill roots, so the whole directory is
   # linked rather than one entry per skill - that way hand-written skills placed
@@ -473,7 +480,7 @@ in
     };
     # OpenCode v2 reads AGENTS.md only; ~/.claude/skills it finds on its own
     "opencode/AGENTS.md" = {
-      source = fileReference ./claude/CLAUDE.md;
+      source = fileReference ./claude/AGENTS.md;
     };
     # discovered plugin dirs, one link each because herdr writes into plugins/ too
     "opencode/plugins/hooks" = {

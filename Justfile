@@ -9,6 +9,24 @@ default:
 update:
     nix flake update
 
+# every test and self-check that runs on Linux, the gate for any change here
+check:
+    python3 -m unittest discover -s claude -p 'test_*.py'
+    python3 -m unittest discover -s claude/hooks -p 'test_*.py'
+    python3 -m unittest discover -s claude/skills/god -p 'test_*.py'
+    python3 -m unittest discover -s herdr -p 'test_*.py'
+    bun test pi/tests
+    bash claude/hooks/no-sleep.sh --test
+    bash claude/hooks/no-path-flake.sh --test
+    bash claude/hooks/bg-chain-guard.sh --test
+    bash claude/hooks/peak-guard.sh --test
+    bash claude/hooks/no-browser-screenshot.sh --test
+    sh claude/hooks/herdr-tab-name.sh --test
+    sh herdr/new-zcode-tab.sh --test
+    bash windows/test-wsl-trim-guard.sh
+    sh zcode/hooks/herdr.sh --test
+    claude/skills/god/herd --test
+
 # rebuild + activate the Linux home-manager generation
 switch-linux:
     home-manager switch --impure --flake .#seroperson

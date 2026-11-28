@@ -52,7 +52,7 @@
         {
           "matcher": "Bash",
           "hooks": [
-            { "type": "command", "command": "rtk hook claude" },
+            { "type": "command", "command": "bash \"$HOME/.claude/hooks/rtk-rewrite.sh\"" },
             { "type": "command", "command": "bash \"$HOME/.claude/hooks/no-cd-prefix.sh\"" }
           ]
         }
