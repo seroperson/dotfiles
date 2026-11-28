@@ -6,33 +6,33 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/rtk-codex-hook.sh",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "/home/seroperson/.claude/hooks/dcg-guard.sh",
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 10 rtk-rewrite.sh",
             "timeout": 15
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-sleep.sh",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 15 dcg-guard.sh",
+            "timeout": 20
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/no-path-flake.sh",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 10 no-sleep.sh",
+            "timeout": 15
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh codex",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 10 no-path-flake.sh",
+            "timeout": 15
           },
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/bg-chain-guard.sh",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 10 atuin-hook.sh codex",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 10 bg-chain-guard.sh",
+            "timeout": 15
           }
         ]
       },
@@ -41,8 +41,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /home/seroperson/.claude/hooks/codex-edit-guard.py",
-            "timeout": 20
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PreToolUse 20 codex-edit-guard.py",
+            "timeout": 25
           }
         ]
       }
@@ -53,8 +53,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/seroperson/.claude/hooks/atuin-hook.sh codex",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" PostToolUse 10 atuin-hook.sh codex",
+            "timeout": 15
           }
         ]
       }
@@ -65,8 +65,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' session",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" SessionStart 10 herdr-codex.py session",
+            "timeout": 15
           }
         ]
       }
@@ -76,8 +76,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' session",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" UserPromptSubmit 10 herdr-codex.py session",
+            "timeout": 15
           }
         ]
       }
@@ -87,8 +87,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 '/home/seroperson/.claude/hooks/herdr-codex.py' stop",
-            "timeout": 10
+            "command": "sh \"$HOME/.claude/hooks/codex-hook.sh\" Stop 10 herdr-codex.py stop",
+            "timeout": 15
           }
         ]
       }

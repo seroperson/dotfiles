@@ -82,16 +82,23 @@ if unwrapped != command:
 ') || deny "could not normalize hook input"
 [ -n "${expected:-}" ] || expected=$(printf '%s\n' "$input" | jq -s length) || deny "could not validate hook input"
 
-verdict=$(printf '%s' "$input" | jq -c . | timeout "$GUARD_TIMEOUT" dcg hook --batch 2>/dev/null)
+verdict=$(timeout -k 1 "$GUARD_TIMEOUT" dcg hook --batch <<<"$input" 2>/dev/null)
 status=$?
 [ "$status" -eq 124 ] && deny "dcg timed out after ${GUARD_TIMEOUT}s"
 
 decision=$(printf '%s' "$verdict" | jq -sr --argjson expected "$expected" '
   if length != $expected then empty
   elif any(.[]; .decision == "deny") then "deny"
+  elif any(.[]; .decision == "indeterminate") then "indeterminate"
   elif all(.[]; .decision == "allow") then "allow"
   else empty end' 2>/dev/null)
-[ "$status" -eq 0 ] || [ "$decision" = deny ] || deny "dcg exited with status $status"
+verdicts() {
+  local summary
+  summary=$(printf '%s' "$verdict" | jq -sr 'if length == 0 then "none" else map(.decision // "none") | sort | group_by(.) | map("\(.[0])x\(length)") | join(",") end' 2>/dev/null) || summary=unparsable
+  printf '%s' "${summary:-unparsable}"
+}
+[ "$decision" != indeterminate ] || deny "dcg could not complete safety analysis (status $status, verdicts: $(verdicts))"
+[ "$status" -eq 0 ] || [ "$decision" = deny ] || deny "dcg exited with status $status without a blocking verdict (verdicts: $(verdicts))"
 
 case "$decision" in
   allow) exit 0 ;;
@@ -99,5 +106,5 @@ case "$decision" in
     rule=$(printf '%s' "$verdict" | jq -sr 'map(select(.decision == "deny"))[0].rule_id // "unknown rule"' 2>/dev/null)
     deny "blocked by $rule - run 'dcg explain' for detail"
     ;;
-  *) deny "dcg returned no usable decision" ;;
+  *) deny "dcg returned no usable decision (status $status, verdicts: $(verdicts))" ;;
 esac

@@ -4,6 +4,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
+
+BUDGET = 17
+STATE = {"files": 0}
 
 
 def patch_files(patch, cwd):
@@ -81,8 +85,15 @@ def patch_files(patch, cwd):
         yield {"file_path": str(path), "source_path": str(source), "content": content}, "\n".join(added)
 
 
-def run_guard(command, payload):
-    result = subprocess.run(command, input=json.dumps(payload), text=True, capture_output=True, timeout=10)
+def run_guard(command, payload, deadline):
+    remaining = deadline - time.monotonic()
+    guard = Path(command[1]).name
+    if remaining <= 0:
+        raise RuntimeError(f"patch validation deadline reached before {guard}")
+    try:
+        result = subprocess.run(command, input=json.dumps(payload), text=True, capture_output=True, timeout=remaining)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"{guard} used up the last {remaining:.1f}s of the {BUDGET}s patch budget over {STATE['files']} files") from error
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "edit guard failed")
     if result.stdout.strip():
@@ -94,6 +105,7 @@ def run_guard(command, payload):
 
 
 def main():
+    deadline = time.monotonic() + BUDGET
     payload = json.load(sys.stdin)
     cwd = Path(payload.get("cwd") or os.getcwd()).resolve()
     guards = Path(__file__).resolve().parent
@@ -107,16 +119,19 @@ def main():
         command = parts[1] if len(parts) > 1 and parts[0].endswith("apply_patch") else " ".join(parts)
     if not isinstance(command, str) or not command.strip():
         return
-    for tool_input, added in patch_files(command, cwd):
+    files = list(patch_files(command, cwd))
+    STATE["files"] = len(files)
+    inputs = [tool_input for tool_input, _ in files]
+    if inputs and run_guard(["bun", str(guards / "comment-guard.ts"), "--batch"], inputs, deadline):
+        return
+    for tool_input, added in files:
         event = {**payload, "tool_input": tool_input}
-        if run_guard(["bun", str(guards / "comment-guard.ts")], event):
-            return
         flake_event = {**payload, "tool_input": {"file_path": tool_input["file_path"], "content": added}}
-        if run_guard(["bash", str(guards / "no-path-flake.sh")], flake_event):
+        if run_guard(["bash", str(guards / "no-path-flake.sh")], flake_event, deadline):
             return
         root = next((p for p in Path(tool_input["file_path"]).parents if (p / ".git").exists()), None)
         if root and (root / "ci/prose_lint.py").is_file():
-            if run_guard(["python3", str(root / "ci/prose_lint.py"), "--hook"], event):
+            if run_guard(["python3", str(root / "ci/prose_lint.py"), "--hook"], event, deadline):
                 return
 
 

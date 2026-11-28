@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -11,6 +12,14 @@ import time
 
 
 SESSION = re.compile(r"rollout-.*-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$")
+
+
+class LifecycleTimeout(Exception):
+    pass
+
+
+def lifecycle_timeout(signum, frame):
+    raise LifecycleTimeout
 
 
 def owned_sessions(proc=Path("/proc"), session=None):
@@ -38,7 +47,7 @@ def owned_sessions(proc=Path("/proc"), session=None):
                 try:
                     path = fd.readlink()
                     match = SESSION.fullmatch(path.name)
-                    if not match:
+                    if not match or (session is not None and match[1] != session):
                         continue
                     with path.open() as stream:
                         meta = json.loads(stream.readline())
@@ -47,8 +56,6 @@ def owned_sessions(proc=Path("/proc"), session=None):
                         roots.add(match[1])
                 except (OSError, ValueError, AttributeError):
                     continue
-            if session is not None:
-                roots.intersection_update((session,))
             if len(roots) == 1:
                 home = Path(os.fsdecode(env.get(b"CODEX_HOME", os.fsencode(Path.home() / ".codex")))).resolve()
                 sessions.append((pane, sock, roots.pop(), home))
@@ -121,6 +128,11 @@ def main():
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:2] in (["session"], ["stop"]):
+            signal.signal(signal.SIGALRM, lifecycle_timeout)
+            signal.alarm(7)
         main()
+    except LifecycleTimeout:
+        print(json.dumps({"systemMessage": f"Herdr {sys.argv[1]} hook timed out after 7s"}))
     except (OSError, subprocess.TimeoutExpired):
         pass

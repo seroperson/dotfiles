@@ -2,10 +2,11 @@
 /**
  * Rejects edits that bury code under comments.
  *
- * One implementation for both agents: Claude Code runs it as a PreToolUse
- * command hook, pi shells out to it from pi/extensions/comment-guard.ts. It
- * reads shape, never meaning, so thresholds are calibrated against this repo's
- * own hand-written files. COMMENT_GUARD_OFF=1 lifts it.
+ * One implementation for every agent: Claude Code and codex run it as a
+ * PreToolUse command hook, pi, omp and OpenCode reach it through the bridge in
+ * pi/extensions/lib/claude-hooks.ts. It reads shape, never meaning, so
+ * thresholds are calibrated against this repo's own hand-written files.
+ * COMMENT_GUARD_OFF=1 lifts it.
  */
 
 import { readFileSync } from "node:fs";
@@ -414,7 +415,16 @@ export function denialReason({ density, prose }: Verdict): string {
 	return parts.join("\n\n");
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "--batch") {
+	const inputs: Args[] = JSON.parse(await Bun.stdin.text());
+	for (const input of inputs) {
+		const reason = check(input);
+		if (reason) {
+			printDenial(reason);
+			break;
+		}
+	}
+} else if (import.meta.main) {
 	let reason: Verdict | undefined;
 	try {
 		const payload = JSON.parse(await Bun.stdin.text()) as Args;
@@ -424,14 +434,16 @@ if (import.meta.main) {
 		reason = undefined;
 	}
 	if (reason) {
-		console.log(
-			JSON.stringify({
-				hookSpecificOutput: {
-					hookEventName: "PreToolUse",
-					permissionDecision: "deny",
-					permissionDecisionReason: denialReason(reason),
-				},
-			}),
-		);
+		printDenial(reason);
 	}
+}
+
+function printDenial(reason: Verdict) {
+	console.log(JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: "PreToolUse",
+			permissionDecision: "deny",
+			permissionDecisionReason: denialReason(reason),
+		},
+	}));
 }

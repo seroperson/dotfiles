@@ -55,16 +55,16 @@ in
 
   dcg = mkBinary {
     pname = "dcg";
-    version = "0.16.0";
+    version = "0.17.2";
     repository = "Dicklesworthstone/destructive_command_guard";
     assets = {
       x86_64-linux = {
         name = "dcg-x86_64-unknown-linux-musl.tar.xz";
-        hash = "sha256-59hg66f5nLXVU1sAlCGWquPWyiLsBJSR10yXqrVWtkI=";
+        hash = "sha256-w5PU1WuMSB3qOEVuT4gptLtWPG9vtUFFc3SsS+mSjbQ=";
       };
       aarch64-darwin = {
         name = "dcg-aarch64-apple-darwin.tar.xz";
-        hash = "sha256-Bs1gmxm5iNJn6/rD5nNuURukLHoXRvTsKvUpWoswD+A=";
+        hash = "sha256-TDNUYAvuqZCWInsP91rdc6OjOn/Ao95KoEhTUC4+kJM=";
       };
     };
   };
@@ -118,5 +118,37 @@ in
                   break
       PY
     '';
+  });
+
+  bladebro = mkBinary {
+    pname = "bladebro";
+    version = "4.8.4";
+    repository = "dondai44423/bladebro";
+    archive = false;
+    libraries = [ pkgs.stdenv.cc.cc.lib ];
+    assets = {
+      x86_64-linux = {
+        name = "bladebro-linux-x86_64";
+        hash = "sha256-h0OdRjLxjSGvj+Ah0twGlXLhaIzvTah0oe6O+X9sQ2I=";
+      };
+      aarch64-darwin = {
+        name = "bladebro-darwin-arm64";
+        hash = "sha256-2yX978I3FmDpGsolsbIa7hKKtIcidAcVsZW+zMoZ/Qg=";
+      };
+    };
+  };
+
+  # the real-browser lane needs bladebro beside the real Chrome, which lives on the Windows host
+  bladebro-windows = (mkBinary {
+    pname = "bladebro.exe";
+    version = "4.8.4";
+    repository = "dondai44423/bladebro";
+    archive = false;
+    assets.x86_64-linux = {
+      name = "bladebro-windows-x64.exe";
+      hash = "sha256-gv+c6QCoeijggT2igv733V2T8XySJ51CYq252OzA614=";
+    };
+  }).overrideAttrs (_: {
+    meta.platforms = [ "x86_64-linux" ];
   });
 }
