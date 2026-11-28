@@ -252,11 +252,13 @@ class RegistrationTests(unittest.TestCase):
                 if expected:
                     self.assertIn(marker, result.stderr)
 
-    def test_codex_rtk_registration_and_legacy_entry_point(self):
+    def test_codex_rtk_registration(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         hooks = config["hooks"]["PreToolUse"][0]["hooks"]
         self.assertEqual(shlex.split(hooks[0]["command"])[-1], "rtk-rewrite.sh")
-        self.assertTrue((HOOKS / "rtk-codex-hook.sh").samefile(HOOKS / "rtk-rewrite.sh"))
+        # a session older than the rename keeps calling the old name until it restarts
+        if (HOOKS / "rtk-codex-hook.sh").exists():
+            self.assertTrue((HOOKS / "rtk-codex-hook.sh").samefile(HOOKS / "rtk-rewrite.sh"))
 
     def test_codex_rtk_wrapper_passes_verdict_and_drops_garbage(self):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())

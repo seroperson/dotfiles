@@ -32,9 +32,11 @@ depends on it.
   `zai/glm-5.2`, `deepseek/deepseek-flash`, `deepseek/deepseek-v4-pro`; thinking rides the id
   (`zai/glm-5.3:high`). Pay per token and cheap. Extensions mirror the Claude guards; pi-subagents is
   installed
-- **omp** (oh-my-pi) - same zai/deepseek models as pi, default `zai/glm-5.4:high`. Loads the user's
-  Claude CLAUDE.md, skills, hooks and MCP servers. Has its own task subagents and worktree isolation
-- All three load skills from `~/.claude/skills` and the global rules in `~/.claude/CLAUDE.md`
+- **omp** (oh-my-pi) - same zai/deepseek models as pi, default `zai/glm-5.4:high`. Reads the shared
+  rules from `~/.omp/agent/AGENTS.md` and the skills from `~/.omp/agent/skills`, and gets MCP servers
+  and guards from the same extensions as pi through `~/.omp/agent/extensions`. Has its own task
+  subagents and worktree isolation
+- Every harness reads one rules file, `claude/AGENTS.md`, under its own user-level name
 
 ## Guards every agent hits
 Hooks reject these, so never brief a worker to do them and never try to route around them:

@@ -1,1 +1,0 @@
-../../claude/hooks/dcg-guard.sh
