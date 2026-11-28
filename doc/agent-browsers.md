@@ -6,7 +6,7 @@ live from the WSL side; everything else links to the source that owns it.
 ## TL;DR
 
 - Both browsers can be installed with nix and wired into pi through the seam
-  `pi/extensions/browser-mcp.ts` already uses: `pi.registerMcpServer(name, config)` behind
+  `pi/extensions/lib/claude-mcp.ts` already uses: `pi.registerMcpServer(name, config)` behind
   `BROWSER_MCP=1`. Neither package is in nixpkgs at the pin (`release-26.05` /
   `nixos-unstable`).
   - bladebro: a prebuilt Rust binary, fits `nix/binaries.nix` `mkBinary` exactly like `omp`
@@ -39,7 +39,7 @@ live from the WSL side; everything else links to the source that owns it.
 | Node on Windows | not installed (no `node.exe`, no `%APPDATA%\npm`) | path probes |
 | WSL interop stdio | stdin reaches the `.exe`, stdout returns unchanged, no CRLF translation | `powershell.exe [Console]::Out.Write([Console]::In.ReadToEnd())` round trip, `cmp` identical |
 | nixpkgs pin | `chromium` 158.0.8127.36, `playwright-driver` 1.59.1, `python3Packages.playwright` 1.59.0, `python3Packages.browserforge` 1.2.4, `xvfb` 21.1.24, `xvfb-run`, `xfwm4` 4.20.0; no `bladebro`, no `camoufox` | `nix eval --inputs-from . nixpkgs#P.version` |
-| Existing browser stack | `chrome-devtools-mcp` on a headless `chromium-cdp` wrapper (`claude/mcp-browser.json`), `pi-browser-use` 0.12.19 installed but loaded only with `BROWSER_MCP=1`, `claude --chrome` bridged to Windows Chrome through the Claude extension | `pi/pi`, `pi/extensions/browser-mcp.ts`, `claude-enable-chrome-wsl.sh` |
+| Existing browser stack | `chrome-devtools-mcp` on a headless `chromium-cdp` wrapper (`claude/mcp-browser.json`), `pi` loads them only when `BROWSER_MCP=1`, set by the alias in `zsh/alias.zsh`, `claude --chrome` bridged to Windows Chrome through the Claude extension | `pi/pi`, `pi/extensions/lib/claude-mcp.ts`, `claude-enable-chrome-wsl.sh` |
 
 ## Bladebro
 
@@ -136,7 +136,7 @@ Runtime needs, confirmed by running the binary's `doctor` here:
 - pi accepts the same entry in `~/.pi/agent/mcp.json` / `.pi/mcp.json` (`command`, `args`,
   `env`, `cwd`, `exposure`, `description`, `timeout`) or from an extension
   ([pi docs mcp.md](https://pi.dev/docs/mcp), locally at
-  `pi-1.6.0/libexec/pi/docs/mcp.md`). Your `browser-mcp.ts` already registers every entry of
+  `pi-1.6.0/libexec/pi/docs/mcp.md`). Your `lib/claude-mcp.ts` already registers every entry of
   `claude/mcp-browser.json` behind `BROWSER_MCP=1` and yields to a host that ships the same
   server name, so a `bladebro` entry there is the smallest change:
 
@@ -153,7 +153,7 @@ Runtime needs, confirmed by running the binary's `doctor` here:
 - `exposure: "direct"` is what upstream chooses: five small tools, declared to the model.
   pi waits for `direct` servers before the first prompt (up to 10 s)
   ([mcp.md](https://pi.dev/docs/mcp)). With `codemode` exposure the tools cost no schema
-  tokens, which matches the reason `browser-mcp.ts` gates browser servers per launch.
+  tokens, which matches the reason `lib/claude-mcp.ts` gates browser servers per launch.
 - pi stops a stdio server by closing stdin, then SIGTERM, then SIGKILL to its process group.
 
 ### Login reuse with bladebro
@@ -273,7 +273,7 @@ websocket from `launch_server`. Options, in order of how well they fit this repo
 
 1. **A small MCP server of our own** (Python, `mcp` SDK + `camoufox`): launch with
    `headless="virtual"` and a persistent profile, expose a handful of tools (navigate, read,
-   act, cookies, screenshot) and register it from `browser-mcp.ts` with a nix-built
+   act, cookies, screenshot) and register it from `lib/claude-mcp.ts` with a nix-built
    `command`. Full control over the fingerprint options and the cookie import; the pi
    `registerMcpServer` contract is the same as for bladebro.
 2. **`camofox-mcp`** from camoufox-nix: ready-made Node MCP server, already wrapped with
@@ -393,4 +393,4 @@ offer; and any plan that decrypts the database off-Windows.
 - Camoufox: [daijro/camoufox](https://github.com/daijro/camoufox), [python/README.md](https://github.com/daijro/camoufox/blob/main/python/README.md), [camoufox.com](https://camoufox.com/), [Python interface](https://camoufox.com/python/), [Stealth overview](https://camoufox.com/stealth/), [PyPI](https://pypi.org/project/camoufox/0.5.9b6/)
 - camoufox-nix: [maximoffua/camoufox-nix](https://github.com/maximoffua/camoufox-nix), [`packages/camoufox-bin/package.nix`](https://github.com/maximoffua/camoufox-nix/blob/main/packages/camoufox-bin/package.nix), [`packages/python-camoufox/default.nix`](https://github.com/maximoffua/camoufox-nix/blob/main/packages/python-camoufox/default.nix), [`packages/camofox-mcp/package.nix`](https://github.com/maximoffua/camoufox-nix/blob/main/packages/camofox-mcp/package.nix), [NixOS discourse thread on using it](https://discourse.nixos.org/t/getting-calibre-working-with-camoufox-and-browserforge/80925)
 - Chrome: [Changes to remote debugging switches to improve security (Chrome 136)](https://developer.chrome.com/blog/remote-debugging-port), [Debug your browser session: Chrome DevTools MCP auto-connect (Chrome 144)](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session), [Chrome DevTools MCP configuration](https://developer.chrome.com/docs/devtools/agents/get-started/configuration), [Chrome Enterprise release notes: custom data directory required for remote debugging](https://support.google.com/chrome/a/answer/7679408), [App-Bound Encryption announcement](https://security.googleblog.com/2024/improving-security-of-chrome-cookies-on.html)
-- pi: `mcp.md` and `extensions.md` in `/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/libexec/pi/docs/`, this repo's `pi/extensions/browser-mcp.ts`, `pi/pi`, `claude/mcp-browser.json`, `claude-enable-chrome-wsl.sh`
+- pi: `mcp.md` and `extensions.md` in `/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/libexec/pi/docs/`, this repo's `pi/extensions/lib/claude-mcp.ts`, `pi/pi`, `claude/mcp-browser.json`, `claude-enable-chrome-wsl.sh`

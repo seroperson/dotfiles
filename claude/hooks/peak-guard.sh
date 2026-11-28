@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# peak-guard.sh <provider> [base-url] prints why a run must stop during its vendor's peak, nothing otherwise
+# peak-guard.sh <provider> [base-url] [model] prints why a run must stop during its vendor's peak, nothing otherwise
 # PEAK_GUARD_NOW fakes the clock in epoch seconds
 # Self-check: bash peak-guard.sh --test
 
@@ -42,7 +42,7 @@ fmt_minutes() {
   fi
 }
 
-# the billing vendor decides, not the model name: GLM through OpenCode Go, anything through Zen or OpenRouter bills flat
+# the billing vendor decides, and OpenCode Go is the one place its model name matters too
 peak_schedule() {
   local provider=${1,,} url=${2,,} model=${3,,}
   case $provider in
