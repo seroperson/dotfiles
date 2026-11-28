@@ -75,8 +75,5 @@ trusted_hash = "sha256:669ceb6cf21aec4954cfaa5f89bda52641c0ca2df90ef8e4ecee73922
 [hooks.state."/home/seroperson/.codex/hooks.json:user_prompt_submit:0:0"]
 trusted_hash = "sha256:8d1c43707d12d824c922d451eb099de3a30ae6f200b24c18ad791521c9302e8f"
 
-[hooks.state."/home/seroperson/.dotfiles/.codex/hooks.json:pre_tool_use:0:0"]
-trusted_hash = "sha256:3b5a30ba9852226406ac64d46d1aa4f4e09706e618c84bc10053c4da8347c874"
-
 [notice]
 hide_rate_limit_model_nudge = true

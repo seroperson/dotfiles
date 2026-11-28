@@ -256,7 +256,7 @@ class RegistrationTests(unittest.TestCase):
         config = json.loads((HOOKS.parents[1] / "codex/hooks.json").read_text())
         hooks = config["hooks"]["PreToolUse"][0]["hooks"]
         self.assertEqual(shlex.split(hooks[0]["command"])[-1], "rtk-rewrite.sh")
-        # a session older than the rename keeps calling the old name until it restarts
+        # a session older than the rename keeps calling the old name until it restarts, so delete this once no session predates the rename
         if (HOOKS / "rtk-codex-hook.sh").exists():
             self.assertTrue((HOOKS / "rtk-codex-hook.sh").samefile(HOOKS / "rtk-rewrite.sh"))
 
