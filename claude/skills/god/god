@@ -90,12 +90,20 @@ case $agent in
   claude) model='sonnet[1m]' ;;
   pi) model=zai/glm-5.4 ;;
   omp) model=zai/glm-5.4:high ;;
-  codex) model=gpt-6.2-sol ;;
+  codex)
+    catalog="${XDG_CONFIG_HOME:-$HOME/.config}/codex-subscription/models.json"
+    model=$(jq -er '.[0].id' "$catalog")
+    ;;
 esac
 [ -n "${GOD_MODEL:-}" ] && model=$GOD_MODEL
 case "$agent:$model" in
-  codex:gpt-6.2-sol|codex:gpt-6.2-astra) ;;
-  codex:*|claude:*opus*) echo "Unsupported $agent model: $model" >&2; exit 2 ;;
+  codex:*)
+    jq -e --arg model "$model" 'any(.[]; .id == $model)' "$catalog" >/dev/null || {
+      echo "Unsupported $agent model: $model" >&2
+      exit 2
+    }
+    ;;
+  claude:*opus*) echo "Unsupported $agent model: $model" >&2; exit 2 ;;
 esac
 
 case $agent in

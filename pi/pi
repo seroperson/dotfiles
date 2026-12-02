@@ -24,6 +24,12 @@ update | install | uninstall | remove)
 *)
   # not shellCommandPrefix: pix-bash replaces the bash tool and never passes it on
   export BASH_ENV="$(dirname "$(readlink -f "$0")")/bash-env"
+  for arg in "$@"; do
+    case "$arg" in
+    --) break ;;
+    --codex) exec python3 "${XDG_CONFIG_HOME:-$HOME/.config}/codex-subscription/launch.py" pi "$@" ;;
+    esac
+  done
   # --ds, --z and --go are ours, not pi's
   go=0
   for arg in "$@"; do

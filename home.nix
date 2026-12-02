@@ -275,8 +275,8 @@ in
   home.file.".local/share/bin/claude" = {
     source = fileReference ./claude/claude;
   };
-  home.file.".claude/codex.py" = {
-    source = fileReference ./claude/codex.py;
+  home.file.".config/codex-subscription" = {
+    source = fileReference ./codex/subscription;
   };
   home.file.".local/share/bin/cliproxyapi" = {
     source = "${pkgs.unstable.cliproxyapi}/bin/cliproxyapi";
@@ -287,6 +287,9 @@ in
   # of waiting for the next home-manager switch
   home.file.".local/share/bin/pi" = {
     source = fileReference ./pi/pi;
+  };
+  home.file.".local/share/bin/omp" = {
+    source = fileReference ./omp/omp;
   };
 
   # Chrome DevTools MCP launches its browser through this wrapper: the

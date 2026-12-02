@@ -16,8 +16,7 @@ export CLAUDISH_PROMPT_FILE="$HOME/.claude/claudish-prompt.txt"
 for (( i = 1; i <= $#; i++ )); do
   [[ ${argv[i]} == -- ]] && break
   if [[ ${argv[i]} == --codex ]]; then
-    argv[i]=()
-    exec python3 "$HOME/.claude/codex.py" "$@"
+    exec python3 "${XDG_CONFIG_HOME:-$HOME/.config}/codex-subscription/launch.py" claude "$@"
   fi
 done
 if (( ${argv[(Ie)--ds]} )); then

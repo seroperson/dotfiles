@@ -278,12 +278,6 @@
   "modelSettings": {
     "claude-fable-5-1": {
       "effortLevel": "xhigh"
-    },
-    "gpt-6.2-sol": {
-      "effortLevel": "xhigh"
-    },
-    "gpt-6.2-astra": {
-      "effortLevel": "high"
     }
   },
   "promptSuggestionEnabled": false,

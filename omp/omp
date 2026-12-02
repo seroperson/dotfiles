@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+  --) break ;;
+  --codex) exec python3 "${XDG_CONFIG_HOME:-$HOME/.config}/codex-subscription/launch.py" omp "$@" ;;
+  esac
+done
+exec "$HOME/.nix-profile/bin/omp" "$@"
