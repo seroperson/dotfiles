@@ -44,19 +44,55 @@ rationalize_path () {
     '
 }
 
+_write_completion_cache() {
+  local bin=$1 cache=$2 tmpdir tmp
+  shift 2
+  command mkdir -p -- ${cache:h} || return
+  tmpdir=$(command mktemp -d "${cache}.XXXXXXXX") || return
+  tmp=$tmpdir/${cache:t}
+  {
+    { print -r -- "# $bin" && command "$@"; } >| "$tmp" || return
+    zcompile -R "$tmp" 2>/dev/null
+    command rm -f -- "$cache.zwc"
+    command mv -f -- "$tmp" "$cache" || return
+    if [[ -f $tmp.zwc ]]; then
+      command mv -f -- "$tmp.zwc" "$cache.zwc"
+    fi
+    return 0
+  } always {
+    command rm -f -- "$tmp" "$tmp.zwc"
+    command rmdir -- "$tmpdir"
+  }
+}
+
+_source_completion_ready() {
+  local fd=$1 cache
+  zle -F "$fd"
+  IFS= read -r -u "$fd" cache
+  exec {fd}<&-
+  if [[ -n $cache ]]; then
+    source "$cache"
+  fi
+}
+
 source_completion() {
+  local async fd
+  if [[ $1 == -a ]]; then
+    async=1
+    shift
+  fi
   local bin=${commands[$1]:A} cache=${XDG_CACHE_HOME:-$HOME/.cache}/zsh/$1-completion.zsh line
-  [[ -r $cache ]] && read -r line < $cache
+  [[ -r $cache ]] && read -r line < "$cache"
   # nix store files all have mtime 1, so -nt alone never sees an upgrade
   if [[ $line != "# $bin" || $bin -nt $cache ]]; then
-    command mkdir -p ${cache:h}
-    if ! { print -r -- "# $bin" && command "$@" } >| $cache; then
-      command rm -f -- $cache
-      return 1
+    if [[ -n $async && -o zle ]]; then
+      exec {fd}< <(_write_completion_cache "$bin" "$cache" "$@" && print -r -- "$cache")
+      zle -F "$fd" _source_completion_ready
+      return
     fi
-    zcompile -R $cache 2>/dev/null
+    _write_completion_cache "$bin" "$cache" "$@" || return
   fi
-  source $cache
+  source "$cache"
 }
 
 # writes the active gh token into ~/.config/nix/extra.conf so flake

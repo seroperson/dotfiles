@@ -52,10 +52,10 @@ source ${ZIM_HOME}/init.zsh
 
 # autosuggestions wraps every widget in its first precmd (~37ms); do it after the first prompt instead
 add-zsh-hook -d precmd _zsh_autosuggest_start
-zsh-defer -mp _zsh_autosuggest_start
+zsh-defer -a +1 +2 _zsh_autosuggest_start
 
 # compinit (run by zsh-autocomplete) sources this dump every start; a fresh .zwc beside it halves that
-zsh-defer -mp -c '[[ -f $_comp_dumpfile && ! $_comp_dumpfile.zwc -nt $_comp_dumpfile ]] && zcompile -R $_comp_dumpfile'
+zsh-defer -a +1 +2 -c '[[ -f $_comp_dumpfile && ! $_comp_dumpfile.zwc -nt $_comp_dumpfile ]] && zcompile -R $_comp_dumpfile'
 
 # Defer-source plugins we don't need on the first prompt (saves ~13ms sync)
 # zaw widgets are bound in bindkey.zsh and only
@@ -64,14 +64,14 @@ zsh-defer -mp -c '[[ -f $_comp_dumpfile && ! $_comp_dumpfile.zwc -nt $_comp_dump
 # functions resolve when its source eventually runs
 fpath=("${ZIM_HOME}/modules/zaw/functions" $fpath)
 autoload -Uz filter-select fill-vars-or-accept
-zsh-defer -mp source "${ZIM_HOME}/modules/zaw/zaw.zsh"
+zsh-defer -a +1 +2 source "${ZIM_HOME}/modules/zaw/zaw.zsh"
 # Bindings into zaw's filterselect keymap have to happen after the source above
-zsh-defer -mp bindkey -M filterselect '^r' down-line-or-history
-zsh-defer -mp bindkey -M filterselect '^j' down-line-or-history
-zsh-defer -mp bindkey -M filterselect '^k' up-line-or-history
+zsh-defer -a +1 +2 bindkey -M filterselect '^r' down-line-or-history
+zsh-defer -a +1 +2 bindkey -M filterselect '^j' down-line-or-history
+zsh-defer -a +1 +2 bindkey -M filterselect '^k' up-line-or-history
 # ^a accepts the highlighted entry into the buffer without running it
-zsh-defer -mp bindkey -M filterselect '^a' accept-search
-zsh-defer -mp bindkey -M filterselect '^t' accept-search
+zsh-defer -a +1 +2 bindkey -M filterselect '^a' accept-search
+zsh-defer -a +1 +2 bindkey -M filterselect '^t' accept-search
 
 # }}}
 
@@ -91,16 +91,16 @@ include_source "alias.zsh" "alias.$OS.zsh"
 
 # herdr is a multiplexer itself, so its panes get a plain shell
 is_command_present herdr && ! is_in_herdr && source "$ZDOTDIR/soft/multiplexer.zsh"
-is_command_present jj && zsh-defer -mp source_completion jj util completion zsh
-is_command_present just && zsh-defer -mp source_completion just --completions zsh
-is_command_present kubectl && zsh-defer -mp source_completion kubectl completion zsh
-is_command_present gh && zsh-defer -mp source_completion gh completion -s zsh
-is_command_present openspec && zsh-defer -mp source_completion openspec completion generate zsh
-is_command_present herdr && zsh-defer -mp source_completion herdr completion zsh
+is_command_present jj && zsh-defer -a +1 +2 source_completion -a jj util completion zsh
+is_command_present just && zsh-defer -a +1 +2 source_completion -a just --completions zsh
+is_command_present kubectl && zsh-defer -a +1 +2 source_completion -a kubectl completion zsh
+is_command_present gh && zsh-defer -a +1 +2 source_completion -a gh completion -s zsh
+is_command_present openspec && zsh-defer -a +1 +2 source_completion -a openspec completion generate zsh
+is_command_present herdr && zsh-defer -a +1 +2 source_completion -a herdr completion zsh
 # source_completion caches any generated script, so the init costs no zoxide exec per shell
 is_command_present zoxide && source_completion zoxide init zsh --cmd j
 # deferred: its init runs `atuin uuid` and forks a search-index build
-is_command_present atuin && zsh-defer -mp source "$ZDOTDIR/soft/atuin.zsh"
+is_command_present atuin && zsh-defer -a +1 +2 source "$ZDOTDIR/soft/atuin.zsh"
 
 # Load autosuggestions config
 source "$ZDOTDIR/soft/autosuggestions.zsh"
@@ -132,7 +132,7 @@ export GPG_TTY=$TTY
 # Proxy auto-enable - host detection and the reachability probe both run in the
 # background so they never block ZLE (see proxy.zsh).
 if (( $+functions[_proxy_auto_enable] )); then
-  zsh-defer -mp _proxy_auto_enable
+  zsh-defer -a +1 +2 _proxy_auto_enable
 fi
 
 # }}}
