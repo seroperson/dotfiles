@@ -19,6 +19,7 @@ return {
       -- control auto formatting on save
       format_on_save = {
         enabled = true, -- enable or disable format on save globally
+        filter = function(bufnr) return not vim.b[bufnr].auto_save_writing end,
         allow_filetypes = { -- enable format on save for specified filetypes only
           -- "go",
         },
@@ -44,7 +45,7 @@ return {
           nixd = {
             nixpkgs = {
               -- NIX_PATH is empty on these flake-only machines, so <nixpkgs> never resolves
-              expr = ('import (builtins.getFlake "%s").inputs.nixpkgs { }'):format(vim.fn.expand "~/.dotfiles"),
+              expr = ('import (builtins.getFlake "git+file://%s").inputs.nixpkgs { }'):format(vim.fn.expand "~/.dotfiles"),
             },
           },
         },

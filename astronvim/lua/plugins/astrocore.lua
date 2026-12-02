@@ -3,6 +3,33 @@
 -- NOTE: We highly recommend setting up the Lua Language Server (`:LspInstall lua_ls`)
 --       as this provides autocomplete and documentation while editing
 
+local function clipboard_provider()
+  if vim.fn.has "wsl" ~= 1 or vim.env.SSH_CONNECTION then return "osc52" end
+  if vim.fn.executable "win32yank.exe" == 1 then return "win32yank" end
+
+  local powershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+  if vim.fn.executable(powershell) == 0 then return false end
+
+  local copy = require("vim.ui.clipboard.osc52").copy "+"
+  local function paste()
+    local result = vim.system({
+      powershell,
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::Write([string](Get-Clipboard -Raw -ErrorAction Stop))",
+    }, { text = true, timeout = 1500 }):wait()
+    if result.code ~= 0 then
+      vim.notify("Windows clipboard read failed", vim.log.levels.WARN)
+      return 0
+    end
+    return vim.split(result.stdout, "\n", { plain = true })
+  end
+
+  return { name = "WSL clipboard", copy = { ["+"] = copy, ["*"] = copy }, paste = { ["+"] = paste, ["*"] = paste } }
+end
+
 ---@type LazySpec
 return {
   "AstroNvim/astrocore",
@@ -50,7 +77,7 @@ return {
         messagesopt = "wait:0,history:1",
       },
       g = {
-        clipboard = "osc52",
+        clipboard = clipboard_provider(),
         loaded_node_provider = 0,
         loaded_perl_provider = 0,
         loaded_python3_provider = 0,
@@ -58,6 +85,15 @@ return {
       },
     },
     autocmds = {
+      autosave_format = {
+        {
+          event = "User",
+          pattern = { "AutoSaveWritePre", "AutoSaveWritePost" },
+          callback = function(args)
+            vim.b[args.data.saved_buffer].auto_save_writing = args.match == "AutoSaveWritePre" or nil
+          end,
+        },
+      },
       markdown_spell = {
         {
           event = { "FileType" },
