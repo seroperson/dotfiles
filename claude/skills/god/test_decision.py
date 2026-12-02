@@ -3,6 +3,7 @@ import json
 import os
 import runpy
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -98,9 +99,141 @@ class Decisions(unittest.TestCase):
         self.assertEqual(HERD["load_watch"](self.root)["seen"], {"worker": 4})
         brief = (self.sd / "briefs/worker-5.md").read_text()
         self.assertTrue(brief.startswith("New phase"))
-        self.assertIn("run-worker-job worker 5 LABEL", brief)
+        self.assertIn("run-worker-job --wait worker 5 LABEL", brief)
         self.assertEqual((self.sd / "plan.md").read_text().count("herd decision worker/4"), 1)
         self.assertTrue(self.messages[-1]["replayed"])
+
+    def test_busy_pane_saves_original_brief_and_rejects_changed_evidence(self):
+        (self.sd / "bin").mkdir()
+        (self.sd / "bin/codex-report-event.py").touch()
+        with patch.dict(HERD, {"send_agent": lambda *_: self.busy()}):
+            self.decide()
+        self.assertTrue(self.messages[-1]["queued"])
+        self.assertEqual(self.pastes, [])
+        self.draft.write_text("Unrelated later draft")
+        report = self.sd / "reports/worker-4.md"
+        original = report.read_bytes()
+        report.write_bytes(original.replace(b"accepted", b"changed"))
+        with self.assertRaisesRegex(HERD["Fail"], "assignment changed"):
+            self.decide()
+        report.write_bytes(original)
+        self.decide()
+        self.assertTrue((self.sd / "briefs/worker-5.md").read_text().startswith("New phase"))
+        self.assertEqual(self.pastes, [("worker", 5)])
+
+    def busy(self):
+        raise HERD["WorkerBusy"]("working")
+
+    def test_save_archives_only_closed_prose_and_replays_without_another_copy(self):
+        plan = self.sd / "plan.md"
+        before = "# Plan\n\n```md\n## Completed rounds\n```\nKeep authorization\n"
+        completed = "\nAccepted worker result\n\n```sh\n# shell heading\n```\n"
+        after = "## Pending\n\nOwner approval required\n"
+        plan.write_text(before + "## Completed rounds\n" + completed + after)
+        with patch.dict(HERD, {"god_root": lambda: self.root, "require_god": lambda *_: None,
+                               "auto_commit": lambda *args, **kwargs: None}):
+            HERD["cmd_save"](Namespace(message="checkpoint"))
+            HERD["cmd_save"](Namespace(message="retry"))
+        archives = list((self.sd / "plan-archive/rounds").glob("*.md"))
+        self.assertEqual(len(archives), 1)
+        self.assertEqual(archives[0].read_text(), completed)
+        self.assertEqual(plan.read_text(), before + "## Completed rounds\n\n" + after)
+
+    def test_plan_limit_counts_bytes_after_archiving_and_keeps_oversized_draft(self):
+        plan = self.sd / "plan.md"
+        heading = "## Completed rounds\n"
+        body = "# Plan\n" + "é" * 2400
+        active = body + "a" * (5000 - len((body + "\n" + heading + "\n").encode())) + "\n"
+        plan.write_text(active + heading + "log" * 2000)
+        HERD["archive_completed_rounds"](self.sd)
+        self.assertEqual(plan.stat().st_size, 5000)
+        draft = "!" + plan.read_text()
+        plan.write_text(draft)
+        with self.assertRaisesRegex(HERD["Fail"], "5001 bytes exceeds 5000"):
+            HERD["archive_completed_rounds"](self.sd)
+        self.assertEqual(plan.read_text(), draft)
+        with self.assertRaisesRegex(HERD["Fail"], "active plan"):
+            self.decide()
+        self.assertEqual(self.pastes, [])
+        self.assertNotIn("worker/4", HERD["load_watch"](self.root).get("decisions", {}))
+
+    def test_message_limits_cover_rendered_brief_and_normalized_note(self):
+        current = HERD["worker"](self.root, "worker")
+        args = self.args()
+        prefix = HERD["prepare_brief"](self.root, "worker", current, "", args)[-1]
+        body = "x" * (2000 - len(prefix.encode()))
+        self.draft.write_text(body + "x")
+        with self.assertRaisesRegex(HERD["Fail"], "2001 bytes exceeds 2000"):
+            self.decide()
+        self.assertNotIn("worker/4", HERD["load_watch"](self.root).get("decisions", {}))
+        self.assertEqual(self.pastes, [])
+        with self.assertRaisesRegex(HERD["Fail"], "2001 bytes exceeds 2000"):
+            HERD["stage_note"](self.root, "worker", current, "é" * 1000)
+        self.assertEqual(list((self.sd / "briefs").glob("*-note-*.md")), [])
+        self.draft.write_text(body)
+        self.decide()
+        sent = HERD["worker"](self.root, "worker")
+        self.assertEqual(Path(sent["brief"]).stat().st_size, 2000)
+        oversized = "Status: DONE - ready\n" + "x" * 2000 + "\n" + sent["token"] + "\n"
+        Path(sent["report"]).write_text(oversized)
+        self.assertFalse(HERD["report_state"](sent)[0])
+        with self.assertRaisesRegex(HERD["Fail"], "report: .* exceeds 2000"):
+            HERD["inspect_report"](self.root, "worker")
+
+    def test_plan_reads_exact_current_assignment_and_queued_reason(self):
+        watch = HERD["load_watch"](self.root)
+        watch.update(work_objective={"task": "Repair all models", "worker": "worker"},
+                     verification={"task": "Inspect render", "after": {"worker": 4}},
+                     seen={"worker": 3}, decisions={"worker/4": {"queued": {"session": "s"},
+                     "request": {"reason": "Ready for local preview"}}})
+        HERD["save_watch"](self.root, watch)
+        with patch.dict(HERD, {"god_root": lambda: self.root}):
+            HERD["cmd_plan"](Namespace())
+        record = self.messages[-1]
+        self.assertEqual((record["objective"], record["sequence"], record["acknowledged"]),
+                         ("Repair all models", 4, 3))
+        self.assertEqual((record["next_gate"], record["queued_dispatch"]),
+                         ("Inspect render", "Ready for local preview"))
+
+    def test_acknowledged_blocked_round_does_not_hide_live_owner_turn(self):
+        watch = HERD["load_watch"](self.root)
+        watch.update(work_objective={"worker": "worker", "task": "Resolve remaining slots"}, seen={"worker": 4})
+        HERD["save_watch"](self.root, watch)
+        HERD["update"](self.root, "worker", pane="pane", session="original", state="blocked")
+        live = {"agent_status": "working", "agent_session": {"value": "original"}}
+        with patch.dict(HERD, {"god_root": lambda: self.root, "agent_get": lambda _: live}):
+            HERD["cmd_plan"](Namespace())
+            self.assertEqual(self.messages[-1]["assignment_state"], "acknowledged")
+            self.assertEqual(self.messages[-1]["pane_state"], "working")
+            live["agent_session"]["value"] = "replacement"
+            HERD["cmd_plan"](Namespace())
+            self.assertIsNone(self.messages[-1]["pane_state"])
+
+    def test_active_objective_park_requires_a_reopening_condition(self):
+        watch = HERD["load_watch"](self.root)
+        watch["work_objective"] = {"worker": "worker", "task": "Repair preview"}
+        HERD["save_watch"](self.root, watch)
+        args = self.args(dispatch=False)
+        with self.assertRaisesRegex(HERD["Fail"], "dispatch the recommended local move"):
+            HERD["decide"](self.root, args)
+        self.assertNotIn("worker/4", HERD["load_watch"](self.root).get("decisions", {}))
+        args.park = True
+        args.resume_on = "The source asset becomes available"
+        HERD["decide"](self.root, args)
+        HERD["decide"](self.root, args)
+        self.assertIn(args.resume_on, HERD["load_watch"](self.root)["parked"]["worker"])
+        self.assertTrue(self.messages[-1]["replayed"])
+
+    def test_next_disposition_archives_completed_round(self):
+        self.decide()
+        current = HERD["worker"](self.root, "worker")
+        Path(current["report"]).write_text(f"Status: DONE - accepted second phase\n{current['token']}\n")
+        self.decide(seq=5, dispatch=False)
+        plan = (self.sd / "plan.md").read_text()
+        self.assertIn("herd decision worker/5", plan)
+        self.assertNotIn("herd decision worker/4", plan)
+        archived = self.sd / "plan-archive/decisions/worker-4.md"
+        self.assertIn("accepted receipt", archived.read_text())
 
     def test_simultaneous_identical_requests_dispatch_once(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -236,7 +369,7 @@ class Decisions(unittest.TestCase):
         self.assertEqual(self.git("show", "HEAD:unrelated.txt"), "base")
         self.assertEqual(tracked.read_text(), "user unstaged\n")
         self.assertEqual(self.git("ls-files", "--", "pekingese-showdown/evidence"), "")
-        expected = {"plan.md", "jobwatch.json", "ledger.json", "briefs/worker-4.md",
+        expected = {"plan.md", "plan-archive/decisions/worker-4.md", "jobwatch.json", "ledger.json", "briefs/worker-4.md",
                     "briefs/worker-5.md", "reports/worker-4.md"}
         committed = self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").splitlines()
         self.assertEqual({name.removeprefix("pekingese-showdown/") for name in committed}, expected)
@@ -347,7 +480,11 @@ class Launcher(unittest.TestCase):
             stub.write_text('#!/bin/bash\ncase "$*" in "root --session") printf "exact-session";; root) printf "/repo";; prompt) printf "doctrine";; esac\n')
             stub.chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in ("HERD_WORKER", "GOD_MODEL", "GOD_EFFORT")}
-            env.update(PATH=f"{tmp}:{os.defpath}", HERDR_ENV="1")
+            catalog_dir = tmp / "codex-subscription"
+            catalog_dir.mkdir()
+            (catalog_dir / "models.json").symlink_to(SKILL.parents[2] / "codex/subscription/models.json")
+            (tmp / "jq").symlink_to(shutil.which("jq"))
+            env.update(PATH=f"{tmp}:{os.defpath}", HERDR_ENV="1", XDG_CONFIG_HOME=str(tmp))
 
             def launch(name, *args, **overrides):
                 result = subprocess.check_output(["bash", str(tmp / f"{name}-god"), *args],

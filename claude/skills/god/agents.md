@@ -20,6 +20,8 @@ Task-scoped exception (owner, 2026-11-20: "WSL crashed for some reason. Continue
 
 The owner enabled Codex Sol medium for the four managed pekingese-showdown workers on their current assignments on 2026-11-26
 
+The owner authorized one Codex Astra High worker for the remaining Vampire Clans visual repairs in this session
+
 ## Provider schedule
 
 Every pi worker of ours runs the model `~/.local/state/god/provider-watch.py` prints, and new workers spawn on that profile (owner, 2026-11-25: "Let's switch workers to GLM-5.3-Flash"; before that 2026-11-25 "Use glm-5.4 as agents", 2026-11-19 "Restart PI agents on Go DeepSeek (if go deepseek doesn't affected by peak)", 2026-11-18 "Are our pi agents run on z.ai? It should, if not.")

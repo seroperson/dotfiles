@@ -20,6 +20,7 @@ and codex profiles must pin `--model`), `Max` caps live workers of that profile 
 | pids | pi | `--model opencode-go/deepseek-v4.1-flash` | | DeepSeek V4.1 Flash on OpenCode Go under pi, for the provider schedule in agents.md (off-peak DeepSeek windows); reads images. Same work as pi |
 | oczen | opencode | `--auto` | | OpenCode on Zen's free DeepSeek V4.1 Flash, 200k context, usable only through OpenCode (owner, 2026-11-26: "Restart few GLM-5.4 agents on free deepseek opencode"; before that 2026-11-11 "Stop all deepseek agents. Switch to GLM on z.ai"). Spawn with `--env 'OPENCODE_CONFIG_CONTENT={"model":"opencode/deepseek-v4.1-flash-free"}'`. OpenCode 2.3.2 opens a What's new dialog at first start, which hides the composer and makes `herd send` refuse: send `herdr pane send-keys <pane> escape` first. Sits outside the provider schedule |
 | astra | codex | `--model gpt-6.2-astra` | 2 | codex's strongest (owner, 2026-11-13: "use astra and sol instead of opus and sonnet"): the work that used to go to opus |
+| astra-high | codex | `--model gpt-6.2-astra -c model_reasoning_effort="high"` | | Astra with explicitly selected high reasoning |
 | sol | codex | `--model gpt-6.2-sol` | | the codex god's and codex's own default: near-Astra at a fifth of the price; since 2026-11-13 also the work that used to go to sonnet (review, UI, implementation) |
 | sol-high | codex | `--model gpt-6.2-sol -c model_reasoning_effort="high" -c 'mcp_servers.re-tracking.command="node"' -c 'mcp_servers.re-tracking.args=["/home/seroperson/hunt-re/re-tracking-system/mcp.js"]' -c 'mcp_servers.ghidra-mcp.command="/home/seroperson/hunt-re/.venv/bin/python"' -c 'mcp_servers.ghidra-mcp.args=["/home/seroperson/hunt-re/tools/ghidra-mcp-stdio"]' -c 'projects."/home/seroperson/hunt-re".trust_level="trusted"'` | | hunt-re speedup worker with high reasoning, RTS and Ghidra |
 | sol-re | codex | `--model gpt-6.2-sol -c 'mcp_servers.re-tracking.command="node"' -c 'mcp_servers.re-tracking.args=["/home/seroperson/hunt-re/re-tracking-system/mcp.js"]' -c 'mcp_servers.ghidra-mcp.command="/home/seroperson/hunt-re/.venv/bin/python"' -c 'mcp_servers.ghidra-mcp.args=["/home/seroperson/hunt-re/tools/ghidra-mcp-stdio"]' -c 'projects."/home/seroperson/hunt-re".trust_level="trusted"'` | | sol for hunt-re research: adds the RTS and Ghidra MCP servers hunt-re's `.mcp.json` gives the other agents (codex reads neither `.mcp.json` nor CLAUDE.md, so the brief names `~/hunt-re/CLAUDE.md` and the skill files) |
@@ -29,21 +30,21 @@ and codex profiles must pin `--model`), `Max` caps live workers of that profile 
 `Where`: `inline` (no worker), `tab` (shared checkout, read-only roles unless the row says otherwise),
 `worktree` (own checkout and branch, for anything that writes). `read-only` means `herd send --read-only`.
 
-| When the task is | Profile | Where | Review by |
+| When the task is | Profile | Where | Acceptance by |
 |---|---|---|---|
 | a lookup or question answerable within one turn | - | inline: god or its Agent tool | - |
 | pekingese-cluster change (claude only: infra stays off third-party providers; a brief to any non-claude worker names `~/Development/pekingese/pekingese-cluster` as off limits, since a pi reviewer read it "for consistency" on 2026-11-12) | sonnet | worktree named after the showdown one (cluster card), `--env KUBECONFIG=/dev/null` | user |
 | reverse engineering, e.g. hunt-re static RE on one target dir (owner, 2026-11-11: "Use oczen (RE work) agents") | pi | tab in `~/hunt-re`, writes; a second writer on another target needs `herd send --force` | - |
 | architecture or design decision, the plan of a task | - | inline: the god plans it (SKILL.md, Planning) | - |
 | ambiguous bug, perf investigation (facts for the god's plan) | astra | tab, read-only | - |
-| hard or cross-cutting change that needs design thinking | astra | worktree | sol |
-| UI work in pekingese-showdown (brief names the `ui-design` skill) | sol | worktree | sol |
-| review of a diff, or a worker's report checked against its evidence | sol | tab, read-only | - |
+| hard or cross-cutting change that needs design thinking | astra | worktree | god |
+| UI work in pekingese-showdown (brief names the `ui-design` skill) | sol | worktree | god |
+| separate review explicitly requested by the owner | sol | tab, read-only | god |
 | exploration, "where / how is X", summarizing docs or logs | pi | tab, read-only | - |
-| large mechanical change across many files (rename, i18n) | pi | worktree | sol |
+| large mechanical change across many files (rename, i18n) | pi | worktree | god |
 | routine low-priority work that follows a written procedure (a project skill or checklist: close, ship, gates, audit, cleanup) | pi | where the procedure runs: its worktree, or a tab | - |
-| dotfiles change | pi | worktree (main checkout edits go live) | sol |
-| feature or fix with a clear spec | pi | worktree | sol |
+| dotfiles change | pi | worktree (main checkout edits go live) | god |
+| feature or fix with a clear spec | pi | worktree | god |
 
 ## Limits
 
@@ -53,8 +54,8 @@ Limits count the workers of one god (one project); gods of other projects count 
 |---|---|
 | live workers | 4 |
 
-- Above a limit `herd spawn` refuses; ask the user, and only on their yes pass `--over-limit`
+- At the limit, reuse an eligible worker or queue the task. Use `--over-limit` only for an explicit limit exception
 - One writing worker per working tree; parallel writers each get a worktree
-- Anything non-trivial gets the review its row names from an independent worker, never its author; reuse an eligible idle reviewer before spawning
+- Apply the single task-owner rule in SKILL.md when routing investigation, implementation and review
 - Follow-ups in the same area go to the idle worker that already has the context; unrelated work gets a
   fresh worker

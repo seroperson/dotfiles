@@ -44,6 +44,10 @@ class Fail(Exception):
         self.code = code
 
 
+class WorkerBusy(Fail):
+    pass
+
+
 class HerdrError(Exception):
     def __init__(self, code, message):
         super().__init__(f"{code}: {message}")
@@ -183,6 +187,9 @@ def snapshot_decision(message, files, receipt):
     try:
         with (STATE_HOME / ".herd-git.lock").open("a+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            for file in map(Path, files):
+                if file.name == "plan.md":
+                    check_size("active plan", file.stat().st_size, PLAN_BYTES)
             head, digests = commit_paths(message, files)
             temp = receipt.with_suffix(".receipt.tmp")
             temp.write_text(json.dumps({"commit": head, "files": digests}, sort_keys=True) + "\n")
@@ -336,6 +343,9 @@ def report_state(w):
     report = Path(w["report"]) if w.get("report") else None
     if not report or not report.exists():
         return None, None
+    size = report.stat().st_size
+    if w.get("report_limit") and size > w["report_limit"]:
+        return False, f"Report too long: {size} bytes exceeds {w['report_limit']}. Shorten it and link evidence."
     lines = [l.strip() for l in report.read_text(errors="replace").splitlines() if l.strip()]
     if not lines:
         return None, None
@@ -517,9 +527,9 @@ def cmd_spawn(args):
         raise Fail(f"a live agent is already named {args.name} (names are unique per herdr server)")
     cap = load_limits()["workers"]
     if cap and live_count(data, live) >= cap and not args.over_limit:
-        raise Fail(f"{cap} live workers is the limit in routing.md; ask the user, then --over-limit")
+        raise Fail(f"{cap} live workers is the limit in routing.md; reuse a worker or queue the task")
     if profile["max"] is not None and live_count(data, live, args.profile) >= profile["max"] and not args.over_limit:
-        raise Fail(f"profile {args.profile} allows {profile['max']} live workers; ask the user, then --over-limit")
+        raise Fail(f"profile {args.profile} allows {profile['max']} live workers; reuse a worker or queue the task")
 
     target = Path(args.cwd).expanduser().resolve() if args.cwd else root
     info = {"topology": "tab", "cwd": str(target), "repo": str(repo_root(target) or target)}
@@ -618,47 +628,49 @@ def undo_worktree(info):
         subprocess.run(["git", "-C", info["repo"], "branch", "-D", info["branch"]], capture_output=True)
 
 
+PLAN_BYTES = 5000
+MESSAGE_BYTES = 2000
+
+
+def check_size(label, size, limit):
+    if size > limit:
+        raise Fail(f"{label}: {size} bytes exceeds {limit}. Shorten the text and link the evidence.", EXIT["usage"])
+
+
+def read_message(path, label):
+    with path.open("rb") as source:
+        data = source.read(MESSAGE_BYTES + 1)
+        if len(data) > MESSAGE_BYTES:
+            check_size(label, max(len(data), os.fstat(source.fileno()).st_size), MESSAGE_BYTES)
+    return data.decode("utf-8")
+
+
 FOOTER = """
 
 ## Report
 
-When the task is finished, or you cannot continue, write your final report as Markdown to
+Finish the assignment. Save evidence locally. Continue independent items.
+Report once. Send God any external dependency or production decision.
 
-    {report}
-
-Its first line is `Status: DONE - <one line>`, or `Status: BLOCKED - <the question or decision you
-need>`, or `Status: FAILED - <why>`. Then sections: Changes (files and branch), Verification (the exact
-commands you ran and their results), Open questions and risks. The very last line of the file must be
-exactly this token, alone on its line:
+Report to {report} (2000 bytes). Link evidence.
+Start with `Status: DONE - result`, `Status: BLOCKED - decision needed` or `Status: FAILED - reason`.
+Use Changes, Verification, Risks and Next action. Give branch, files and results. End with:
 
 {token}
 
-Finish or stop background tasks before writing the report, except for a registered worker job
-described below. Writing the report is your last action, then reply here with one short line.
-If you need a decision, write a BLOCKED report and end your turn instead of asking interactively.
-
-Rules for this task, from the orchestrator:
-- You are a worker. Do not orchestrate: no herdr panes, tabs or agents, no `herd`, no god skill, and
-  never type into another pane (`herdr agent prompt`, `send-keys`, `pane send-text`). Your only output
-  channel is the report file
-- Leave all rebuilds and gates to the god after all requested implementation is ready. Report changed inputs and suggested checks. Run a narrow diagnostic probe only when needed to proceed
-- Keep fan-out small: at most 3 subagents, no workflows
-- {commit}
+Finish background work. List units or `pid <n>` and logs. Report last. Reply in one line.
+Take the recommended in-scope local action. God owns required gates. Ask before production changes.
+No herd, god skill, pane control or remote writes.
+Use at most three subagents. No workflows. {commit}
 {worker_jobs}
-- Name every background job you leave running as `pid <n>` with its log path, in your status line
-  or under Verification, so the god's fleet check finds it. A registered worker job may use its
-  returned job identifier instead of a PID
-- Never push, tag, open PRs or MRs, run gh/glab write commands, or change anything remote
 """
 
-COMMIT_NO = ("Do not commit. Leave your changes uncommitted in your working tree, and run `git add -N` on "
-             "every new file you created so `git diff` shows it")
-COMMIT_YES = "Commits are allowed on your own branch; keep them focused"
-READ_ONLY = "READ-ONLY task: do not edit, write or create any file except the report named below.\n\n"
-WORKER_JOBS = ("- For a long job authorized in this brief, run `{runner} {name} {seq} LABEL LOG COMMAND [ARG...]` "
-               "from the assigned worktree. Use a stable LABEL for the same job. Write a BLOCKED report with the "
-               "exact returned .service unit and log, then return. The completion wakes god to resume this worker. "
-               "If the runner is missing, report that before starting the long job")
+COMMIT_NO = "Leave edits uncommitted. Run `git add -N` on new files."
+COMMIT_YES = "Commit only on your own branch."
+READ_ONLY = "READ-ONLY task: only the report may be written.\n\n"
+WORKER_JOBS = ("Await `{runner} --wait {name} {seq} LABEL LOG COMMAND [ARG...]`. "
+               "Same label recovers one attempt. After proven pre-write failure, fix and use a fresh label "
+               "within the same approval and pins. Reconcile uncertain writes first.")
 
 
 def cmd_send(args):
@@ -689,8 +701,7 @@ def send(root, args):
     if args.note:
         return send_note(root, args.name, w, brief_src, args)
     agent = send_agent(root, args.name, w, args)
-    stop_watchers(root, {args.name})
-    stage_send(root, args.name, w, brief_src.read_text(), args, agent)
+    stage_send(root, args.name, w, read_message(brief_src, "brief"), args, agent)
     deliver(root, args.name, worker(root, args.name))
 
 
@@ -709,7 +720,7 @@ def send_agent(root, name, w, args):
     if status == "blocked":
         raise Fail(f"{name} shows a dialog; herd read {name} first", EXIT["blocked"])
     if status not in SETTLED:
-        raise Fail(f"{name} is {status}; wait for its report first, or amend its running task with "
+        raise WorkerBusy(f"{name} is {status}; wait for its report first, or amend its running task with "
                    f"herd send {name} <note-file> --note")
     if not args.read_only:
         data = read_ledger(root)
@@ -737,17 +748,19 @@ def send_note(root, name, w, src, args):
     status = agent["agent_status"]
     if status == "blocked":
         raise Fail(f"{name} shows a dialog; herd read {name} first", EXIT["blocked"])
-    k, note = stage_note(root, name, w, src.read_text())
+    k, note = stage_note(root, name, w, read_message(src, "note"))
     deliver_note(root, name, w, k, note)
 
 
 def stage_note(root, name, w, body):
     """the note keeps the seq, report path and end token, so the armed herd wait still lands that report"""
+    body = body.rstrip() + "\n"
+    check_size("note", len(body.encode()), MESSAGE_BYTES)
     k = 1 + max([int(m.group(1)) for f in (state_dir(root) / "briefs").glob(f"{name}-{w['seq']}-note-*.md")
                  if (m := re.fullmatch(rf"{name}-{w['seq']}-note-(\d+)\.md", f.name))] or [0])
     note = state_dir(root) / "briefs" / f"{name}-{w['seq']}-note-{k}.md"
     note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(body.rstrip() + "\n")
+    note.write_text(body)
     note.chmod(0o444)
     report = Path(w["report"])
     report_mtime = report.stat().st_mtime_ns if report.is_file() else None
@@ -785,9 +798,7 @@ def deliver_note(root, name, w, k, note, recover_only=False, submit=None):
          "delivery": result["state"], "next": f"the armed herd wait {name} still lands this report"})
 
 
-def stage_send(root, name, w, body, args, agent=None, decision=None):
-    """write the next brief and record it; the sequence never reuses or removes an earlier report"""
-    agent = agent or {}
+def prepare_brief(root, name, w, body, args):
     token = f"REPORT-END-{secrets.token_hex(3)}"
     sd = state_dir(root)
     seq = w["seq"]
@@ -797,18 +808,26 @@ def stage_send(root, name, w, body, args, agent=None, decision=None):
             seq = max(seq, int(m.group(1)))
     seq += 1
     report, brief = sd / "reports" / f"{name}-{seq}.md", sd / "briefs" / f"{name}-{seq}.md"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    brief.parent.mkdir(parents=True, exist_ok=True)
-    brief.unlink(missing_ok=True)  # a reused worker name leaves a 0444 brief at this path
     worker_jobs = ""
     if slug(root.name) == "pekingese-showdown" and not args.read_only:
         worker_jobs = WORKER_JOBS.format(runner=sd / "bin/run-worker-job", name=name, seq=seq)
-    brief.write_text((READ_ONLY if args.read_only else "") + body.rstrip() + FOOTER.format(
-        report=report, token=token, commit=COMMIT_YES if args.allow_commit else COMMIT_NO,
-        worker_jobs=worker_jobs))
+    content = (READ_ONLY if args.read_only else "") + body.rstrip() + FOOTER.format(
+        report=report, token=token, commit=COMMIT_YES if args.allow_commit else COMMIT_NO, worker_jobs=worker_jobs)
+    check_size("brief including report instructions", len(content.encode()), MESSAGE_BYTES)
+    return seq, token, brief, report, content
+
+
+def stage_send(root, name, w, body, args, agent=None, decision=None):
+    agent = agent or {}
+    seq, token, brief, report, content = prepare_brief(root, name, w, body, args)
+    stop_watchers(root, {name})
+    report.parent.mkdir(parents=True, exist_ok=True)
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.unlink(missing_ok=True)
+    brief.write_text(content)
     brief.chmod(0o444)
     task = next((l.strip("# ").strip() for l in body.splitlines() if l.strip()), "task")[:60]
-    update(root, name, seq=seq, token=token, report=str(report), brief=str(brief), task=task,
+    update(root, name, seq=seq, token=token, report_limit=MESSAGE_BYTES, report=str(report), brief=str(brief), task=task,
            writer=not args.read_only, state="sending", sent=time.time(), decision=decision,
            baseline=agent.get("completion_seq") or 0, revision=agent.get("revision"),
            session=w.get("session") or (agent.get("agent_session") or {}).get("value"))
@@ -1125,7 +1144,7 @@ def retry_note(root, name, w):
 
 def cmd_relay(args):
     try:
-        result = submission.submit(herdr, args.session, Path(args.message_file).expanduser().read_text().strip(),
+        result = submission.submit(herdr, args.session, read_message(Path(args.message_file).expanduser(), "relay message").strip(),
                                    STATE_HOME.parent / "god-relay", recover_only=args.recover)
     except (submission.Unconfirmed, HerdrError, OSError) as error:
         raise Fail(str(error), EXIT["unconfirmed"]) from error
@@ -1134,10 +1153,91 @@ def cmd_relay(args):
         raise SystemExit(EXIT["unconfirmed"])
 
 
+def archive_completed_rounds(directory):
+    plan = directory / "plan.md"
+    if not plan.exists():
+        return
+    raw = plan.read_bytes()
+    heading = b"## Completed rounds"
+    lines = raw.splitlines(keepends=True)
+    start = end = None
+    fence = b""
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[:1]):
+                fence = b""
+            continue
+        opening = re.match(rb"^ {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+        elif start is None and line.rstrip(b"\r\n") == heading:
+            start = index + 1
+        elif start is not None and re.match(rb"^#{1,2}(?:\s|$)", line):
+            end = index
+            break
+    if start is None:
+        check_size("active plan", len(raw), PLAN_BYTES)
+        return
+    end = len(lines) if end is None else end
+    completed = b"".join(lines[start:end])
+    if not completed.strip():
+        check_size("active plan", len(raw), PLAN_BYTES)
+        return
+    trimmed = b"".join(lines[:start] + [b"\n"] + lines[end:])
+    check_size("active plan after trimming", len(trimmed), PLAN_BYTES)
+    history = directory / "plan-archive" / "rounds"
+    history.mkdir(parents=True, exist_ok=True)
+    archive = history / (hashlib.sha256(completed).hexdigest() + ".md")
+    if not archive.exists():
+        temp = archive.with_suffix(".tmp")
+        temp.write_bytes(completed)
+        temp.replace(archive)
+    if archive.read_bytes() != completed:
+        raise Fail("archive contents differ; active plan retained")
+    temp = plan.with_suffix(".trim.tmp")
+    temp.write_bytes(trimmed)
+    if plan.read_bytes() != raw:
+        temp.unlink()
+        raise Fail("plan changed during trimming; retry herd save")
+    temp.replace(plan)
+
+
+def cmd_plan(_args):
+    root = god_root()
+    if not (state_dir(root) / "ledger.json").is_file():
+        raise Fail(f"no registered fleet for {root}; run herd plan in its primary checkout")
+    watch = load_watch(root)
+    objective = watch.get("work_objective") or {}
+    name = objective.get("worker")
+    workers = read_ledger(root)["workers"]
+    worker = workers.get(name, {})
+    seq = worker.get("seq")
+    decision = watch.get("decisions", {}).get(f"{name}/{seq}", {})
+    gate = watch.get("verification") or {}
+    seen = watch["seen"].get(name)
+    pane_state = None
+    if worker.get("pane") and worker.get("session"):
+        try:
+            pane = agent_get(worker["pane"]) or {}
+            if (pane.get("agent_session") or {}).get("value") == worker["session"]:
+                pane_state = pane.get("agent_status")
+        except HerdrError:
+            pass
+    out({"objective": objective.get("task"), "worker": name, "sequence": seq,
+         "assignment_state": "acknowledged" if seq and seen == seq else worker.get("state"),
+         "pane_state": pane_state, "acknowledged": seen,
+         "parked": watch["parked"].get(name), "next_gate": gate.get("task"),
+         "gate_after": gate.get("after"), "queued_dispatch": decision.get("request", {}).get("reason")
+         if decision.get("queued") else None, "plan": str(state_dir(root) / "plan.md")})
+
+
 def cmd_save(args):
     root = god_root()
     require_god(root)
-    auto_commit(root, f"{slug(root.name)}: {args.message or 'save'}", archive=True)
+    with state_lock(root, "decision"):
+        archive_completed_rounds(state_dir(root))
+        auto_commit(root, f"{slug(root.name)}: {args.message or 'save'}", archive=True)
 
 
 def report_sequence(value):
@@ -1181,10 +1281,12 @@ def inspect_report(root, name, seq=None):
     if token is None:
         tokens = re.findall(r"^REPORT-END-[0-9a-f]+$", footer, re.M)
         token = tokens[0] if len(tokens) == 1 else None
+    if current.get("seq") == seq and current.get("report_limit"):
+        check_size("report", report.stat().st_size, current["report_limit"])
     lines = report.read_text(errors="replace").splitlines()
     complete = bool(valid_report(lines, token)
                     and (current.get("seq") != seq or report_after_note(current, report)))
-    sections = {"changes": [], "verification": [], "risks": []}
+    sections = {"changes": [], "verification": [], "risks": [], "next action": []}
     section = None
     in_code = False
     for line in lines[1:]:
@@ -1203,36 +1305,77 @@ def inspect_report(root, name, seq=None):
     named = list(dict.fromkeys(re.findall(paths, "\n".join(sections["changes"]))))
     evidence_text = "\n".join(sections["changes"] + sections["verification"] + sections["risks"])
     refs = list(dict.fromkeys(re.findall(references, evidence_text) + re.findall(paths, evidence_text)))
-    return {"name": name, "seq": seq, "assignment": next(
-        (line.strip("# ")[:240] for line in assignment.splitlines()
-         if line.strip() and not line.startswith("READ-ONLY task:")), ""),
+    objective = re.search(r"^## Objective[ \t]*\n+([^#\n].*)", assignment, re.M | re.I)
+    title = objective[1] if objective else next((line.strip("# ") for line in assignment.splitlines()
+                                                if line.strip() and not line.startswith("READ-ONLY task:")), "")
+    return {"name": name, "seq": seq, "assignment": title[:400],
         "status": lines[0] if lines else None, "complete": complete, "brief": str(brief),
         "report": str(report), "findings": [line[:220] for line in sections["changes"][:4]],
-        "changed_paths": named[:20], "evidence": [str(report)] + refs[:20]}
+        "changed_paths": named[:20], "evidence": [str(report)] + refs[:20],
+        "next_action": next((line[:400] for line in sections["next action"]), None)}
 
 
 def cmd_reports(args):
     root = god_root()
     reports = []
+    watch = load_watch(root)
     for item in args.reports:
         name, sep, seq = item.partition("=")
-        reports.append(inspect_report(root, name, report_sequence(seq) if sep else None))
+        report = inspect_report(root, name, report_sequence(seq) if sep else None)
+        decision = watch.get("decisions", {}).get(f"{name}/{report['seq']}", {})
+        if decision:
+            report["decision"] = {"reason": decision["request"]["reason"],
+                                  "action": decision["request"]["action"], "queued": bool(decision.get("queued")),
+                                  "complete": bool(decision.get("done"))}
+        if read_ledger(root)["workers"].get(name, {}).get("seq") == report["seq"]:
+            objective = watch.get("work_objective") or {}
+            gate = watch.get("verification") or {}
+            if objective.get("worker") == name:
+                report["objective"] = objective["task"]
+            if gate.get("after", {}).get(name) == report["seq"] or (gate and objective.get("worker") == name):
+                report["next_gate"] = gate["task"]
+        reports.append(report)
     out(reports)
 
 
-def record_decision(root, key, request, report):
+def record_decision(root, key, request, report, preview=False):
     plan = state_dir(root) / "plan.md"
     text = plan.read_text() if plan.is_file() else "# Active plan\n"
     marker = f"<!-- herd decision {key} -->"
-    if marker in text.splitlines():
-        return
+    archive = plan.parent / "plan-archive" / "decisions" / (key.replace("/", "-") + ".md")
     compact = f"- {key} {request['action']} - {request['reason']} (report: {report['report']})"
     if request["brief"]:
         compact += f" Next brief: {request['brief']}"
     block = f"{marker}\n{compact}\n"
-    temp = plan.with_suffix(".decision.tmp")
-    temp.write_text(text.rstrip() + "\n\n" + block)
-    temp.replace(plan)
+    content = text
+    if marker not in text.splitlines():
+        name = re.escape(key.partition("/")[0])
+
+        def archived(match):
+            prior = archive.parent / (match[1].replace("/", "-") + ".md")
+            return "" if prior.exists() else match[0]
+
+        text = re.sub(rf"^<!-- herd decision ({name}/[0-9]+) -->\n-[^\n]*\n?", archived, text, flags=re.M)
+        heading = "## Current decisions"
+        if heading not in text.splitlines():
+            text = text.rstrip() + "\n\n" + heading + "\n"
+        start, _, tail = (text.rstrip() + "\n").partition(heading + "\n")
+        content = start.rstrip() + "\n\n" + heading + "\n\n" + block
+        if tail.strip():
+            content += "\n" + tail.lstrip("\n")
+    check_size("active plan", len(content.encode()), PLAN_BYTES)
+    if preview:
+        return
+    if not archive.exists():
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        temp = archive.with_suffix(".tmp")
+        temp.write_text(block)
+        temp.replace(archive)
+    if content != text:
+        temp = plan.with_suffix(".decision.tmp")
+        temp.write_text(content)
+        temp.replace(plan)
+    return archive
 
 
 def rearm_decision(root, name, seq):
@@ -1325,6 +1468,21 @@ def pending_decisions(root, data):
             if not row.get("done") or decision_checkpoint(root, key).exists()]
 
 
+def park_condition(args):
+    value = getattr(args, "resume_on", None)
+    if value is None:
+        return ""
+    if not args.park or not value.strip() or len(value.splitlines()) != 1:
+        raise Fail("--resume-on requires --park and one nonempty condition", EXIT["usage"])
+    return " Resume when: " + value.strip()
+
+
+def check_park(watch, name, condition):
+    if (watch.get("work_objective") or {}).get("worker") == name and not condition:
+        raise Fail("Open objective: dispatch the recommended local move. For an external dependency or "
+                   "production approval, record the reopening condition with --resume-on.", EXIT["usage"])
+
+
 def decide(root, args):
     name, seq = args.name, report_sequence(args.seq)
     if not NAME_RE.fullmatch(name):
@@ -1332,7 +1490,8 @@ def decide(root, args):
     if not args.reason.strip() or len(args.reason.splitlines()) != 1:
         raise Fail("--reason requires one nonempty line", EXIT["usage"])
     path = Path(args.brief).expanduser().resolve() if args.brief else None
-    request = {"action": "dispatch" if path else "park", "reason": args.reason.strip(),
+    condition = park_condition(args)
+    request = {"action": "dispatch" if path else "park", "reason": args.reason.strip() + condition,
                "brief": str(path) if path else None, "read_only": args.read_only, "allow_commit": args.allow_commit}
     if not path and (args.read_only or args.allow_commit):
         raise Fail("dispatch flags require --dispatch", EXIT["usage"])
@@ -1346,6 +1505,8 @@ def decide(root, args):
             data = load_watch(root)
             decisions = data.setdefault("decisions", {})
             record = decisions.get(key)
+            if getattr(args, "queued_only", False) and not record:
+                raise Fail(f"{key}: queue entry was cancelled")
             if record and record["request"] != request:
                 raise Fail(f"{key}: a different decision already exists")
             if record and record.get("done"):
@@ -1368,23 +1529,41 @@ def decide(root, args):
             if not report["complete"]:
                 raise Fail(f"{key}: report has no valid status and end marker")
             if not record:
+                if not path:
+                    check_park(data, name, condition)
                 if data["seen"].get(name, 0) >= seq:
                     raise Fail(f"{key}: report is already acknowledged")
                 if path and not path.is_file():
                     raise Fail(f"{path}: dispatch brief missing")
-                body = path.read_text() if path else None
+                body = read_message(path, "brief") if path else None
                 if path and not body.strip():
                     raise Fail(f"{path}: dispatch brief is empty")
+                record_decision(root, key, request, report, preview=True)
                 if path:
+                    prepare_brief(root, name, w, body, args)
+                record = {"request": request, "body": body}
+            if path and w["seq"] == seq:
+                binding = {"session": w.get("session"), "token": w.get("token"),
+                           "report": hashlib.sha256(Path(report["report"]).read_bytes()).hexdigest()}
+                if record.get("queued") and record["queued"] != binding:
+                    raise Fail(f"{key}: queued assignment changed, cancel the queued decision and review")
+                try:
                     agent = send_agent(root, name, w, args)
-                record = decisions[key] = {"request": request, "body": body}
-                save_watch(root, data)
-        record_decision(root, key, request, report)
+                except WorkerBusy:
+                    if not (state_dir(root) / "bin/codex-report-event.py").is_file():
+                        raise
+                    record["queued"] = binding
+                    decisions[key] = record
+                    save_watch(root, data)
+                    out({"decision": key, "queued": True, "reason": request["reason"]})
+                    return
+            decisions[key] = record
+            save_watch(root, data)
+        archive = record_decision(root, key, request, report)
         if path:
             if w["seq"] == seq:
                 if agent is None:
                     agent = send_agent(root, name, w, args)
-                stop_watchers(root, {name})
                 stage_send(root, name, w, record["body"], args, agent, decision=key)
                 w = worker(root, name)
             if w.get("delivery_confirmed") != w["seq"] and not report_state(w)[0]:
@@ -1394,7 +1573,7 @@ def decide(root, args):
         done = {"action": request["action"], "acknowledged": seq, "next_seq": next_seq,
                 "watchers": rearm_decision(root, name, next_seq)}
         sd = state_dir(root)
-        files = [str(sd / "plan.md"), str(sd / "ledger.json"), str(watch_path(root)), report["report"], report["brief"]]
+        files = [str(archive), str(sd / "plan.md"), str(sd / "ledger.json"), str(watch_path(root)), report["report"], report["brief"]]
         if path:
             files.append(w["brief"])
         with state_lock(root, "jobwatch.json"), state_lock(root, "ledger"):
@@ -1416,6 +1595,28 @@ def decide(root, args):
                 raise
             checkpoint.unlink()
         out({"decision": key, **done, "commit": head, "replayed": False})
+
+
+def cmd_queued(args):
+    root = god_root()
+    require_god(root)
+    seq = report_sequence(args.seq)
+    key = f"{args.name}/{seq}"
+    with state_lock(root, "decision"), state_lock(root, "jobwatch.json"):
+        watch = load_watch(root)
+        row = watch.get("decisions", {}).get(key, {})
+        if not row.get("queued"):
+            raise Fail(f"{key}: no queued decision")
+        if args.cancel:
+            if worker(root, args.name).get("seq") != seq:
+                raise Fail(f"{key}: delivery already staged")
+            del watch["decisions"][key]
+            save_watch(root, watch)
+            return
+        request = row["request"]
+    decide(root, argparse.Namespace(name=args.name, seq=seq, reason=request["reason"], brief=request["brief"],
+                                    read_only=request["read_only"], allow_commit=request["allow_commit"],
+                                    force=False, queued_only=True))
 
 
 def cmd_decide(args):
@@ -1785,6 +1986,10 @@ def last_line(path):
 def report_text(led):
     path = led.get("report")
     try:
+        if path and led.get("report_limit"):
+            size = Path(path).stat().st_size
+            if size > led["report_limit"]:
+                return "", False, f"Report too long: {size} bytes exceeds {led['report_limit']}."
         text = Path(path).read_text(errors="replace") if path else ""
     except OSError:
         text = ""
@@ -1907,6 +2112,7 @@ def cmd_check(args):
 
 def check(root, args):
     data = load_watch(root)
+    condition = park_condition(args)
     mutating = bool(args.ack or args.park or args.unpark or args.handled)
     code = 0
     if args.ack:
@@ -1920,7 +2126,8 @@ def check(root, args):
             raise Fail(f"{name}/{seq}: resume the pending decision to acknowledge it")
         data["seen"][name] = max(seq, data["seen"].get(name, 0))
     elif args.park:
-        data["parked"][args.park[0]] = " ".join(args.park[1:])
+        check_park(data, args.park[0], condition)
+        data["parked"][args.park[0]] = " ".join(args.park[1:]) + condition
     elif args.unpark:
         data["parked"].pop(args.unpark, None)
     elif args.handled:
@@ -2790,6 +2997,8 @@ def main():
     p.add_argument("message_file")
     p.add_argument("--recover", action="store_true", help="only check receipts or submit this exact existing draft")
     p.set_defaults(fn=cmd_relay)
+    p = sub.add_parser("plan", help="show the current objective, assignment and next gate")
+    p.set_defaults(fn=cmd_plan)
     p = sub.add_parser("save", help="commit the state dir now, after your own brief or plan.md edits")
     p.add_argument("-m", "--message", help="what changed")
     p.set_defaults(fn=cmd_save)
@@ -2802,10 +3011,16 @@ def main():
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument("--park", action="store_true")
     action.add_argument("--dispatch", dest="brief", metavar="BRIEF")
+    p.add_argument("--resume-on", metavar="CONDITION", help="external event that can reopen a parked objective")
     p.add_argument("--reason", required=True)
     p.add_argument("--read-only", action="store_true")
     p.add_argument("--allow-commit", action="store_true")
     p.set_defaults(fn=cmd_decide, force=False)
+    p = sub.add_parser("queued", help="deliver a saved decision or cancel its unstaged dispatch")
+    p.add_argument("name")
+    p.add_argument("seq")
+    p.add_argument("--cancel", action="store_true")
+    p.set_defaults(fn=cmd_queued)
     p = sub.add_parser("wait", help="block until the worker reports, blocks, idles or dies")
     p.add_argument("name")
     p.add_argument("--sequence", type=int, help=argparse.SUPPRESS)
@@ -2815,6 +3030,7 @@ def main():
     p.set_defaults(fn=cmd_wait)
     p = sub.add_parser("check", help="every open item of the fleet: unread reports, sends, jobs, disk, memory")
     p.add_argument("--ack", nargs=2, metavar=("NAME", "SEQ"), help="acknowledge the exact complete current report")
+    p.add_argument("--resume-on", metavar="CONDITION", help="external event that can reopen a parked objective")
     p.add_argument("--park", nargs=2, metavar=("NAME", "WHY"), help="keep an open item quiet for this reason")
     p.add_argument("--unpark", metavar="NAME")
     p.add_argument("--handled", metavar="PID", help="a heavy-lock job of this pid needs nothing more")
