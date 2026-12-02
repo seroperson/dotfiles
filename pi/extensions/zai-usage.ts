@@ -24,11 +24,11 @@ function publishQuota(ctx: ExtensionContext, quota?: Quota) {
 	}
 }
 
-async function fetchQuota(): Promise<Quota | undefined> {
+async function fetchQuota(signal: AbortSignal): Promise<Quota | undefined> {
 	const key = process.env.ZAI_API_KEY;
 	if (!key) return undefined;
 
-	const response = await fetch(QUOTA_URL, { headers: { Authorization: `Bearer ${key}` } });
+	const response = await fetch(QUOTA_URL, { headers: { Authorization: `Bearer ${key}` }, signal });
 	if (!response.ok) return { error: `http${response.status}`, limits: [] };
 
 	const body = (await response.json()) as { data?: { limits?: Limit[] } };
@@ -37,7 +37,8 @@ async function fetchQuota(): Promise<Quota | undefined> {
 
 export default function (pi: ExtensionAPI) {
 	let cache: { at: number; quota: Quota } | undefined;
-	const refresh = async (ctx: ExtensionContext) => {
+	let pending: AbortController | undefined;
+	const refresh = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
 		if (ctx.model?.provider !== "zai") {
 			publishQuota(ctx);
@@ -47,16 +48,25 @@ export default function (pi: ExtensionAPI) {
 			publishQuota(ctx, cache.quota);
 			return;
 		}
-		try {
-			const quota = await fetchQuota();
-			if (quota) cache = { at: Date.now(), quota };
-			publishQuota(ctx, quota);
-		} catch {
-			// keep the last good value rather than flashing an error on a blip
-		}
+		if (pending) return;
+		const request = pending = new AbortController();
+		void fetchQuota(AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]))
+			.then((quota) => {
+				if (request.signal.aborted) return;
+				if (quota) cache = { at: Date.now(), quota };
+				if (ctx.model?.provider === "zai") publishQuota(ctx, quota);
+			})
+			.catch(() => {})
+			.finally(() => {
+				if (pending === request) pending = undefined;
+			});
 	};
 
-	pi.on("session_start", async (_event, ctx) => refresh(ctx));
-	pi.on("model_select", async (_event, ctx) => refresh(ctx));
-	pi.on("turn_end", async (_event, ctx) => refresh(ctx));
+	pi.on("session_start", (_event, ctx) => refresh(ctx));
+	pi.on("model_select", (_event, ctx) => refresh(ctx));
+	pi.on("turn_end", (_event, ctx) => refresh(ctx));
+	pi.on("session_shutdown", () => {
+		pending?.abort();
+		pending = undefined;
+	});
 }
