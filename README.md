@@ -19,6 +19,8 @@
 
 Configuration which I use for my daily development purposes.
 
+WSL: [disk-latency diagnosis](doc/wsl-disk-latency.md) and [Windows backup and recovery](doc/wsl-recovery.md)
+
 ## ✨ Features
 
 - Installation and building is fully managed by `nix`.
