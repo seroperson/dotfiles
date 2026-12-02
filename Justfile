@@ -25,6 +25,7 @@ check:
     sh herdr/new-zcode-tab.sh --test
     bash windows/test-wsl-trim-guard.sh
     python3 -B -m unittest discover -s windows/inventory -p 'test_*.py'
+    python3 -B nix/backup/test_measure_home.py
     sh zcode/hooks/herdr.sh --test
     claude/skills/god/herd --test
 
@@ -38,6 +39,14 @@ switch-osx:
 
 # update flake inputs, then rebuild the Linux generation
 update-linux: update switch-linux
+
+# exercise Windows recovery fixtures without mounting an image or starting WSL
+check-windows-recovery:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for test in test-arch-recovery test-recovery-media test-sparse-recovery-copy test-restore-wsl; do
+      /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$PWD/windows/$test.ps1")"
+    done
 
 # measure host image inputs, or count selected home files at idle I/O priority
 backup-size mode="host":

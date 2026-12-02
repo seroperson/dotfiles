@@ -68,7 +68,7 @@ restore-media	D:\wsl-backups\cold-kit\windows\restore-arch-enrollment.ps1	window
 restore-media	D:\wsl-backups\cold-kit\windows\restore-arch-migration.ps1	windows/restore-arch-migration.ps1	11574	479abd545b683af054e402bef99fa909567cbcabcbd9f37f458cdacf7de44fee
 restore-media	D:\wsl-backups\cold-kit\windows\Restore-Arch.cmd	windows/Restore-Arch.cmd	664	f6ebb7420946f8980fcf5468ec9f354ffd6021412b7584148ef0bde230d45b64
 restore-media	D:\wsl-backups\cold-kit\windows\Restore-Full-PC.cmd.in	windows/Restore-Full-PC.cmd.in	2207	8d2fffea7b8c626bb9ae53ebfaafe12d20042cdc6a5e7911e2bb2c07adece261
-restore-media	D:\wsl-backups\cold-kit\windows\verify-restored-arch.ps1	windows/verify-restored-arch.ps1	1857	987580c7e43e716ae2d0980e1e304754a600c45c0aa601f52362ac4f30947ce5
+restore-media	D:\wsl-backups\cold-kit\windows\verify-restored-arch.ps1	windows/verify-restored-arch.ps1	2294	fc3a138a7878d6967ce3f1a073453bd4e4dce7a0eb443757e03d8505c90e11b7
 restore-media	D:\wsl-backups\restore-wsl.cmd	windows/restore-wsl.cmd	11163	21b7b1bf3d3c47839fc89c7d62565227a4bf99465a99d57f398239edaede2954
 archived-guest-companion	D:\WSL\Arch-online-storage\recovery\guard-updates\arch-ci-disk-pressure.py	windows/inventory/sources/history/guest-companions/guard-updates/arch-ci-disk-pressure.py.source	2244	ead756e147448f976012f90bf59fbae2415426fa2a6b79374276fc3e8d585f92
 archived-guest-companion	D:\WSL\Arch-online-storage\recovery\guard-updates\arch-ci-disk-pressure.py.before	windows/inventory/sources/history/guest-companions/guard-updates/arch-ci-disk-pressure.py.before.source	1616	8a3423c0e78da703d6a125b320852de8d8af8bd2d4211ca82f7f9406c178cb8a

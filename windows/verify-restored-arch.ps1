@@ -9,6 +9,10 @@ if ((Get-ScheduledTask -TaskName 'Arch online storage' -TaskPath '\').State -ne 
 $spec = Get-Content -LiteralPath "$meta\store.json" -Raw | ConvertFrom-Json
 $uuid = (wsl.exe -d archlinux --exec findmnt -nro UUID / | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $uuid -ine $spec.filesystem_uuid) { throw 'Restored Arch did not boot the enrolled filesystem' }
+$root = (wsl.exe -d archlinux --exec findmnt -nro SOURCE,FSTYPE,OPTIONS / | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $root -notmatch '^/dev/nbd[0-9]+\s+ext4\s+rw(?:,|$)') { throw 'Expected a writable ext4 NBD root' }
+$identity = (wsl.exe -d archlinux --exec cat /etc/arch-online-storage-id | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $identity -cne $spec.identity) { throw 'Guest and Windows enrollment identities disagree' }
 $user = (wsl.exe -d archlinux --exec id -un | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $user -cne 'seroperson') { throw 'Wrong restored Arch login user' }
 foreach ($unit in 'arch-online-reconnect.service','arch-online-reclaim.timer') {

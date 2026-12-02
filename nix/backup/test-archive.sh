@@ -20,6 +20,11 @@ source "$work/restore-function"
 restic --no-cache backup --files-from="$work/includes" >/dev/null
 legacy=$(restic --no-cache snapshots --json | jq -er '.[0].id')
 if restore_home_snapshot "$dir/restic" "$home" "$work/legacy"; then echo 'Accepted an untagged latest' >&2; exit 1; fi
+if (df() { printf 'Avail\n0\n'; }; RESTORE_SNAPSHOT=$legacy restore_home_snapshot "$dir/restic" "$home" "$work/too-small") 2>"$work/space-error"; then
+  echo 'Restored despite insufficient free space' >&2; exit 1
+fi
+grep -q '^Need .* bytes on ' "$work/space-error"
+[[ ! -e $work/too-small ]]
 RESTORE_SNAPSHOT=$legacy restore_home_snapshot "$dir/restic" "$home" "$work/legacy" >/dev/null
 cmp "$home/file" "$work/legacy$home/file"
 if bash "$here/archive.sh" "$dir" "$home"; then echo 'Archived untagged latest' >&2; exit 1; fi

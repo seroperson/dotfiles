@@ -54,6 +54,8 @@ Use a fresh Windows installation/account, local NTFS **D:** with room for the re
 
 ### Acceptance drill
 
+`just check-windows-recovery` exercises the native Windows fixtures: catalog pinning, refusal paths, publication, read-only attachment ownership, checklist ordering and sparse copying. On the source PC a 33,554,433-byte disposable file survived native `robocopy /SPARSE:Y` with its hash intact and 131,072 allocated bytes. The check ran as the normal Windows user, not with `/B` backup privilege. The post-restore verifier also passed against the **running source** as a calibration. Neither test claimed to boot a restored system.
+
 First rehearse on a disposable UEFI Windows VM with distinct system/data disks, a separate backup disk, and known files on C: and D:. Test both a wrong version and missing data volume; neither may start recovery. Then restore to blank compatible replacement disks, remove the media and boot from the recovered EFI volume. Verify Windows sign-in, an installed application, the Startup shortcut, both volume witnesses, scheduled task state and a second cold boot. Catalog checks, native sparse-file tests and mocked orchestration tests are not this drill. Run `arch-recovery\verify-restored-arch.ps1` as the restored Windows owner after cold sign-in. It checks the Windows metadata and `.wslconfig` hashes, running storage task, Arch UUID, identity, services and three source file checksums. The fresh-host launcher also runs it before reporting success. For manual inspection on the isolated destination:
 
 ```powershell
