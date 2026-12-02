@@ -59,11 +59,11 @@ if (!$Create) { Write-Host 'Preflight only. No backup or shutdown performed.'; r
 $admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Open elevated Windows PowerShell as the distro owner' }
 if ($task.State -ne 'Ready' -or !$task.Settings.Enabled) { throw 'After a clean WSL shutdown, stop the storage task but leave its sign-in trigger enabled for the restored PC' }
-$login = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$triggers = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $_.Enabled -and $_.UserId -ieq $login })
+$owner = [Security.Principal.WindowsIdentity]::GetCurrent()
+$triggers = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $_.Enabled -and $_.UserId -in $owner.Name,$owner.User.Value })
 if ($triggers.Count -ne 1 -or $task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine "$env:ProgramFiles\Python310\pythonw.exe" -or
     $task.Actions[0].Arguments -ine "-I `"$meta\runtime\arch_storage_supervisor.py`" `"$meta\store.json`"") { throw 'Storage logon action does not match the enrolled owner and runtime' }
-if ((Get-ScheduledTask -TaskName 'WSL disk health check' -TaskPath '\').State -ne 'Disabled') { throw 'Keep the legacy disk task disabled' }
+if (Get-ScheduledTask -TaskPath '\' | Where-Object { $_.TaskName -eq 'WSL disk health check' -and $_.State -ne 'Disabled' }) { throw 'Keep the legacy disk task disabled' }
 if ($env:LOCALAPPDATA -ine "$env:USERPROFILE\AppData\Local" -or (Split-Path $env:USERPROFILE -Parent) -ine 'C:\Users') { throw 'Unsupported source profile location' }
 $sourceProfile = Split-Path $env:USERPROFILE -Leaf
 $volumeIds = @($sourceVolumes | ForEach-Object { Get-VolumeGuid $_ })
@@ -82,7 +82,7 @@ try {
   $cPlan = @(Get-CopyPlan 'C:\' 'D:\' $sourceProfile | Where-Object { $_.From -like 'C:\*' -and (!$_.Optional -or (Test-Path -LiteralPath $_.From)) })
   $cMigrationBytes = Get-CopyBudget $cPlan.From
   New-Item -ItemType Directory -Path $kit | Out-Null
-  Copy-Item -LiteralPath "$PSScriptRoot\restore-arch-enrollment.ps1", "$PSScriptRoot\restore-arch-migration.ps1", "$PSScriptRoot\recovery-catalog.ps1", "$PSScriptRoot\Restore-Arch.cmd", "$PSScriptRoot\Restore-Full-PC.cmd.in", "$PSScriptRoot\verify-restored-arch.ps1", "$PSScriptRoot\guest-witnesses.sha256", "$PSScriptRoot\..\doc\wsl-recovery.md" -Destination $kit
+  Copy-Item -LiteralPath "$PSScriptRoot\restore-arch-enrollment.ps1", "$PSScriptRoot\restore-arch-migration.ps1", "$PSScriptRoot\recovery-catalog.ps1", "$PSScriptRoot\Restore-Arch.cmd", "$PSScriptRoot\Restore-Full-PC.cmd.in", "$PSScriptRoot\verify-restored-arch.ps1", "$PSScriptRoot\guest-witnesses.sha256", "$PSScriptRoot\..\doc\wsl-recovery.md", "$PSScriptRoot\..\doc\wsl-backup-size.md" -Destination $kit
   $witness = [ordered]@{
     bootstrap = (Get-FileHash -LiteralPath $bootstrap).Hash
     wslconfig = (Get-FileHash -LiteralPath "$env:USERPROFILE\.wslconfig").Hash

@@ -104,7 +104,7 @@ backup-host-kit destination:
     set -euo pipefail
     dest={{quote(destination)}}
     mkdir -- "$dest"
-    files=(windows/{backup-arch-host,recovery-catalog,restore-arch-enrollment,restore-arch-migration,verify-restored-arch}.ps1 windows/Restore-{Arch.cmd,Full-PC.cmd.in} doc/wsl-recovery.md)
+    files=(windows/{backup-arch-host,recovery-catalog,restore-arch-enrollment,restore-arch-migration,verify-restored-arch}.ps1 windows/Restore-{Arch.cmd,Full-PC.cmd.in} doc/{wsl-recovery,wsl-backup-size}.md)
     for file in "${files[@]}"; do install -Dm644 "$file" "$dest/$file"; cmp "$file" "$dest/$file"; done
     sha256sum /usr/bin/bash /usr/local/libexec/arch-storage-queue.sh /home/seroperson/.dotfiles/flake.lock > "$dest/windows/guest-witnesses.sha256"
     echo "Staged backup tools and guest witnesses, not a backup: $dest"
