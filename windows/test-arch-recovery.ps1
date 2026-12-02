@@ -14,7 +14,8 @@ function wsl.exe {
 function wbadmin.exe { throw 'Unexpected image write' }
 function Register-ScheduledTask { throw 'Unexpected task registration' }
 function Get-ScheduledTask { $fixture.tasks }
-function Get-Partition($DriveLetter) {
+function Get-Partition($DriveLetter, $DiskNumber) {
+  if ($null -ne $DiskNumber) { return [pscustomobject]@{ IsBoot = $false; IsSystem = $fixture.efiOnTarget } }
   if ($DriveLetter -contains 'C') { return [pscustomobject]@{ DiskNumber = 1 }, [pscustomobject]@{ DiskNumber = 0 } }
   [pscustomobject]@{ DiskNumber = $fixture.diskNumber; IsBoot = $false; IsSystem = $false }
 }
@@ -23,6 +24,7 @@ function Get-BitLockerVolume { [pscustomobject]@{ ProtectionStatus = $fixture.pr
 function Get-Volume { [pscustomobject]@{ FileSystem = 'NTFS'; Size = 3TB; SizeRemaining = 2TB } }
 function Get-Content($LiteralPath, [switch]$Raw) {
   if ($LiteralPath -like '*migration-id') { return 'arch-store-fixture' }
+  if ($LiteralPath -like '*ready.json' -and $fixture.badSeal) { return $fixture.badSeal }
   if ($LiteralPath -like '*store.json' -or $LiteralPath -like '*ready.json') {
     return '{"directory":"D:\\WSL\\Arch-online-storage","identity":"arch-store-fixture","filesystem_uuid":"fixture"}'
   }
@@ -42,10 +44,18 @@ try {
   Expect-Error { & $backup -Target 'D:' -Create } '*separate external*'
   Expect-Error { & $backup -Target $target -Create } '*share a physical disk*'
   $fixture.diskNumber = 2
+  $fixture.efiOnTarget = $true
+  Expect-Error { & $backup -Target $target -Create } '*share a physical disk*'
+  $fixture.efiOnTarget = $false
   $fixture.protection = 'Off'
   Expect-Error { & $backup -Target $target -Create } '*BitLocker*'
   $fixture.protection = 'On'
   $fixture.tasks = [pscustomobject]@{ TaskName = 'Arch online storage'; State = 'Running' }
+  foreach ($seal in '{"identity":"ARCH-store-fixture","filesystem_uuid":"fixture"}', '{"identity":"arch-store-fixture","filesystem_uuid":"other"}') {
+    $fixture.badSeal = $seal
+    Expect-Error { & $backup -Target $target -Create } '*Inconsistent enrolled storage*'
+  }
+  $fixture.badSeal = $null
   & $backup -Target $target
   $fixture.distros = 'archlinux'
   Expect-Error { & $restore -Register } '*existing archlinux*'

@@ -28,7 +28,7 @@ $spec = Get-Content -LiteralPath "$meta\store.json" -Raw | ConvertFrom-Json
 $seal = Get-Content -LiteralPath "$store\ready.json" -Raw | ConvertFrom-Json
 if ($spec.directory -ne $store -or !$spec.identity -or $spec.identity -cne $seal.identity -or
     $spec.identity -cne (Get-Content -LiteralPath "$store\migration-id" -Raw).Trim() -or
-    $spec.filesystem_uuid -ne $seal.filesystem_uuid -or (Get-Item -LiteralPath "$meta\control.key").Length -ne 32) {
+    !$spec.filesystem_uuid -or $spec.filesystem_uuid -ne $seal.filesystem_uuid -or (Get-Item -LiteralPath "$meta\control.key").Length -ne 32) {
   throw 'The Windows configuration and D: member set do not match'
 }
 if (!$Register) { Write-Host 'Paths and enrollment match. No inventory scan, registration or startup performed.'; return }

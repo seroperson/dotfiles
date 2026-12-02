@@ -10,7 +10,8 @@ $sources = @(Get-Partition -DriveLetter C,D)
 if ((Get-Disk -Number $partition.DiskNumber).BusType -notin 'USB', 'SATA', 'SAS', 'NVMe', 'SD', 'ATA') {
   throw 'Use an independently attached physical disk, not a VHD, virtual pool or network mapping'
 }
-if ($partition.DiskNumber -in $sources.DiskNumber -or $partition.IsBoot -or $partition.IsSystem) {
+$bootPartitions = @(Get-Partition -DiskNumber $partition.DiskNumber | Where-Object { $_.IsSystem -or $_.IsBoot })
+if ($partition.DiskNumber -in $sources.DiskNumber -or $bootPartitions.Count) {
   throw 'The backup must not share a physical disk with the source'
 }
 $volume = Get-Volume -DriveLetter $Target[0]
@@ -30,7 +31,8 @@ $meta = Join-Path $env:LOCALAPPDATA 'WSL-Recovery\Arch-online-storage'
 $bootstrap = 'D:\WSL\archlinux\ext4.vhdx'
 $spec = Get-Content -LiteralPath "$meta\store.json" -Raw | ConvertFrom-Json
 $seal = Get-Content -LiteralPath "$store\ready.json" -Raw | ConvertFrom-Json
-if ($spec.directory -ne $store -or !$spec.identity -or $spec.identity -ne $seal.identity -or
+if ($spec.directory -ne $store -or !$spec.identity -or $spec.identity -cne $seal.identity -or
+    !$spec.filesystem_uuid -or $spec.filesystem_uuid -ne $seal.filesystem_uuid -or
     $spec.identity -cne (Get-Content -LiteralPath "$store\migration-id" -Raw).Trim() -or
     (Get-Item -LiteralPath "$meta\control.key").Length -ne 32) { throw 'Inconsistent enrolled storage set' }
 foreach ($path in $bootstrap, "$meta\slots.bin", "$meta\runtime\arch_storage_supervisor.py", "$store\original-offline.vhdx") {
