@@ -24,18 +24,30 @@ if [ -n "${RESTORE_PROXY:-}" ]; then
 fi
 
 restore_home_snapshot() {
-  local repo=$1 home=$2 target=$3 snapshot
-  local -a filters
-  # Restrict root writes to the home subtree, including on mixed-snapshot media
-  snapshot=${RESTORE_SNAPSHOT:-latest}
-  filters=(--path "$home" --tag wsl-home-complete)
-  if [[ -n ${RESTORE_SNAPSHOT:-} ]]; then
+  local repo=$1 home=$2 target=$3 snapshot=${RESTORE_SNAPSHOT:-} size budget available filesystem
+  if [[ -n $snapshot ]]; then
     [[ $snapshot =~ ^[0-9a-f]{64}$ ]] || { echo 'Expected a full snapshot ID' >&2; return 1; }
     restic -r "$repo" --no-lock cat snapshot "$snapshot" |
       jq -e --arg home "$home" '.paths | index($home) != null' >/dev/null || return 1
-    filters=()
+  else
+    snapshot=$(restic -r "$repo" --no-lock snapshots --path "$home" --tag wsl-home-complete --latest 1 --group-by '' --json |
+      jq -er 'if length == 1 then .[0].id else error("no complete home snapshot") end') || return 1
   fi
-  restic -r "$repo" --no-lock restore "$snapshot" "${filters[@]}" --include "$home" --target "$target" --verify
+  size=$(restic -r "$repo" --no-lock stats --mode restore-size --json "$snapshot" | jq -er '.total_size | numbers | select(. >= 0)') || return 1
+  if [[ $target == / ]]; then
+    case $(findmnt -nro FSTYPE -T "${RESTORE_LOCATION:?missing Windows install location}") in
+      9p|drvfs) ;;
+      *) echo 'Cannot verify the backing Windows filesystem' >&2; return 1 ;;
+    esac
+  fi
+  budget=$((size + (size + 19) / 20 + 4 * 1024 ** 3))
+  for filesystem in "$target" "${RESTORE_LOCATION:-$target}"; do
+    while [[ ! -e $filesystem ]]; do filesystem=$(dirname -- "$filesystem"); done
+    available=$(df -B1 --output=avail -- "$filesystem" | tail -1) || return 1
+    (( available >= budget )) || { echo "Need $budget bytes on $filesystem; $available available" >&2; return 1; }
+  done
+  printf 'Verified capacity for snapshot %s: %s restore bytes plus headroom\n' "$snapshot" "$size"
+  restic -r "$repo" --no-lock restore "$snapshot" --include "$home" --target "$target" --verify
 }
 
 case "$1" in
@@ -179,7 +191,7 @@ try {
   $env:RESTORE_PROXY = $null
   $env:RESTIC_PASSWORD = $null
   # Archive mode needs both the restored home and a guest-side copy of the repo
-  $NeededGiB = 160
+  $NeededGiB = 8
   if (Test-Path -LiteralPath (Join-Path $Repo 'config') -PathType Leaf) {
     $env:RESTORE_REPO = $Repo
   } elseif (Test-Path -LiteralPath $Archive -PathType Leaf) {
@@ -209,7 +221,8 @@ try {
     $env:RESTORE_PROXY = "http://${proxyHost}:$ProxyPort"
   }
   $env:RESTORE_USER = $User
-  $env:WSLENV = 'RESTIC_PASSWORD/u:RESTORE_REPO/p:RESTORE_ARCHIVE/p:RESTORE_USER/u:RESTORE_PROXY/u:RESTORE_SNAPSHOT/u'
+  $env:RESTORE_LOCATION = $location
+  $env:WSLENV = 'RESTIC_PASSWORD/u:RESTORE_REPO/p:RESTORE_ARCHIVE/p:RESTORE_USER/u:RESTORE_PROXY/u:RESTORE_SNAPSHOT/u:RESTORE_LOCATION/p'
   $ScriptFile = [IO.Path]::GetTempFileName()
   [IO.File]::WriteAllText($ScriptFile, ($Bash -replace "`r", ''), (New-Object Text.UTF8Encoding $false))
 
