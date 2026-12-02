@@ -62,7 +62,9 @@ manual-desktop	C:\Users\pc\Desktop\restore-updates.cmd	windows/inventory/sources
 manual-desktop	C:\Users\pc\Desktop\toggle-reduced-motion.bat	windows/inventory/sources/desktop/toggle-reduced-motion.bat	1805	4877dfccdcf27164ff23c5031bc3ff5ffe705c439c2010a2d29b88ed7771bdbd
 manual-policy	C:\Users\pc\update-control\disable-updates.ps1	windows/inventory/sources/update-control/disable-updates.ps1	2842	9b8fd7c1a4b3deaaddfdc8b3cd7ead771eb3a2b8e16d878cf87f1aa0f398cb65
 manual-policy	C:\Users\pc\update-control\restore-updates.ps1	windows/inventory/sources/update-control/restore-updates.ps1	2135	885424a2908c53ffe344393d6ee6858ef870ee219f9712e3bcc7f8c11542bfb7
-restore-media	D:\wsl-backups\restore-wsl.cmd	windows/restore-wsl.cmd	10001	9fc8abd80bd1ca183bb07c2c5e2940f1877f22e5d3aee37c9614029bf7632049
+restore-media	D:\wsl-backups\cold-kit\windows\backup-arch-host.ps1	windows/backup-arch-host.ps1	5168	6a7ebe6986cd256c9c53088999849c85fa30dbbd0ae9814003cdd6209047b214
+restore-media	D:\wsl-backups\cold-kit\windows\restore-arch-enrollment.ps1	windows/restore-arch-enrollment.ps1	4194	8bcd0b1809d8b03a0f3569ac8dda3692836230378f77ef864de57cf2dd89b3aa
+restore-media	D:\wsl-backups\restore-wsl.cmd	windows/restore-wsl.cmd	10174	96202d476e711ccf9ab98a8b6d40ee0f6bac9d3b09f8008b460a8fe67cd794d5
 archived-guest-companion	D:\WSL\Arch-online-storage\recovery\guard-updates\arch-ci-disk-pressure.py	windows/inventory/sources/history/guest-companions/guard-updates/arch-ci-disk-pressure.py.source	2244	ead756e147448f976012f90bf59fbae2415426fa2a6b79374276fc3e8d585f92
 archived-guest-companion	D:\WSL\Arch-online-storage\recovery\guard-updates\arch-ci-disk-pressure.py.before	windows/inventory/sources/history/guest-companions/guard-updates/arch-ci-disk-pressure.py.before.source	1616	8a3423c0e78da703d6a125b320852de8d8af8bd2d4211ca82f7f9406c178cb8a
 archived-guest-companion	D:\WSL\Arch-online-storage\recovery\guard-updates\arch-retain-blocks	windows/inventory/sources/history/guest-companions/guard-updates/arch-retain-blocks.source	598	9258726f8f218d7b7dbbe3eeddea094a8b67d09f580991eeb62ff9a2b257fa8d
