@@ -1,0 +1,36 @@
+from mapped_gaps import *
+import random
+def flexible_zones(ext,bits,total,free,fixed=None):
+ phys=sorted((l,l+b-a,a) for a,b,l in ext if l>=0)
+ starts=[l for l,b,v in phys];virt=[a for a,b,l in ext]
+ offset=random.randrange(16)*16
+ zones={(v-offset)//Z*Z+offset for a,b in free for v in (a,b-1)}
+ for index in random.sample(range(len(ext)),min(30000,len(ext))):
+  a,b,l=ext[index]
+  if l>=0 and b-a<=128:zones.add((l-offset)//Z*Z+offset)
+ for p0 in ([fixed] if fixed is not None else zones):
+  p1=p0+Z
+  if p0<0 or p1>total:continue
+  used=int.from_bytes(bits[p0//8:p1//8],'little').bit_count()
+  i=max(0,bisect_right(starts,p0)-1)
+  found=0;blockers=[]
+  while i<len(phys) and phys[i][0]<p1:
+   l,b,v=phys[i];i+=1
+   left=max(l,p0);right=min(b,p1)
+   if left>=right:continue
+   a=(v+left-l)//16*16;end=(v+right-l+15)//16*16
+   found+=right-left;blockers.append((a,end))
+  if found!=used:continue
+  merged=[]
+  for a,b in sorted(blockers):
+   if merged and merged[-1][1]>=a:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+   else:merged.append((a,b))
+  pieces=[(v,min(v+64,b)) for a,b in merged for v in range(a,b,64)]
+  cost=0;valid=True
+  for a,b in pieces:
+   lo=bisect_right(virt,a)-1;hi=bisect_right(virt,b-1)-1
+   if hi<lo or a<0 or b>ext[-1][1] or any(ext[j][2]<0 for j in range(lo,hi+1)):
+    valid=False;break
+   cost+=int(ext[lo][0]<a)+int(ext[hi][1]>b)-(hi-lo)
+  if valid and cost<=2:yield(cost,len(pieces),sum(b-a for a,b in pieces),p0,pieces)
+

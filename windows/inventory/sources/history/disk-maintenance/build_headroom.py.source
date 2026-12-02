@@ -1,0 +1,127 @@
+import os, ctypes as c, struct, re, subprocess, uuid, hashlib, shutil, mmap, sys, heapq
+from pathlib import Path
+import msvcrt
+from ntfs_layout import extents, p
+k=c.WinDLL('kernel32',use_last_error=True)
+k.CreateFileW.restype=c.c_void_p
+K=4096
+width=256
+size=width*K
+root=Path(__file__).resolve().parent
+def open_handle(path,access,share,flags):
+ h=k.CreateFileW(str(path),access,share,None,3,flags,None)
+ if h==c.c_void_p(-1).value:raise c.WinError(c.get_last_error())
+ return c.c_void_p(h)
+def control(h,code,inp,buf=None):
+ ret=c.c_uint32()
+ if not k.DeviceIoControl(h,code,inp,len(inp) if inp else 0,buf,len(buf) if buf is not None else 0,c.byref(ret),None):
+  raise c.WinError(c.get_last_error())
+ return ret.value
+def gaps(volume):
+ buf=c.create_string_buffer(48<<20)
+ n=control(volume,0x9006f,struct.pack('<q',0),buf)
+ start,total=struct.unpack_from('<qq',buf)
+ assert start==0 and n>=16+(total+7)//8
+ # Return 64 KiB aligned spans known free in this bitmap snapshot.
+ runs=[]
+ for match in re.finditer(b'\x00{10,}',buf.raw[16:n]):
+  a=(match.start()*8+15)//16*16;b=min(total,match.end()*8)//16*16
+  if b-a>=width:runs.append((a,b))
+ return sorted(runs,key=lambda item:item[1]-item[0],reverse=True)
+def move(volume,h,start,dest,length):
+ control(volume,0x90074,struct.pack('<QqqI4x',h.value,start,dest,length))
+def direct(h,offset):
+ with mmap.mmap(-1,size) as mem:
+  ptr=c.addressof(c.c_char.from_buffer(mem))
+  if not k.SetFilePointerEx(h,c.c_longlong(offset),None,0):raise c.WinError(c.get_last_error())
+  got=c.c_uint32()
+  if not k.ReadFile(h,c.c_void_p(ptr),size,c.byref(got),None):raise c.WinError(c.get_last_error())
+  assert got.value==size
+  return mem[:]
+def ranges(e):
+ # Only windows with at least four entirely contained physical runs qualify.
+ ends={};holes=set()
+ for a,b,l in e:
+  if l<0:
+   holes.update(range(a//width,(b-1)//width+1));continue
+  if a//width==(b-1)//width:
+   w=a//width;ends[w]=ends.get(w,0)+1
+ return sorted(((n,w*width) for w,n in ends.items() if n>=4 and w not in holes),reverse=True)
+def attr():
+ b=subprocess.check_output(['fsutil','file','queryOptimizeMetadata',str(p)])
+ return int(re.search(rb':\s*(\d+)\s*\(0x',b).group(1))
+def stopped():
+ b=subprocess.check_output(['wsl','--list','--running','--quiet']).replace(b'\0',b'').strip()
+ if b:raise RuntimeError('WSL is running')
+def batch(path,volume,limit,fixture=False):
+ # Share only reads so WSL cannot open the image for writing during a move.
+ h=open_handle(path,0x80000000,1,0x20000000)
+ try:
+  with open(path,'rb') as f:
+   e=list(extents(f));before=len(e);sparse=sum(b-a for a,b,l in e if l<0)
+   if fixture:
+    g=max(gaps(volume),key=lambda x:x[1]-x[0])[0]
+    for j in range(8):move(volume,h,16*j,g+32*j,16)
+    e=list(extents(f));before=len(e)
+   chosen=ranges(e)
+   if not chosen:raise RuntimeError('no qualifying moves')
+   holes=gaps(volume);done=0;failed=0;start_attr=attr() if not fixture else 0
+   for count,vcn in chosen:
+    if (vcn+width)*K>path.stat().st_size:continue
+    while holes and holes[-1][1]-holes[-1][0]<width:holes.pop()
+    if not holes:break
+    a,b=holes[-1];holes[-1]=(a+width,b)
+    data=direct(h,vcn*K)
+    try:move(volume,h,vcn,a,width)
+    except OSError as ex:
+     failed+=1
+     if failed>=10:raise
+     continue
+    if direct(h,vcn*K)!=data:
+     (root/('retained-range-%d.bin'%vcn)).write_bytes(data)
+     raise RuntimeError('verification mismatch')
+    done+=1
+    if done>=limit:break
+    if not fixture and done%16==0 and attr()>=min(255000,start_attr+5000):break
+   after=list(extents(f))
+   if sparse!=sum(b-a for a,b,l in after if l<0):raise RuntimeError('sparse allocation changed')
+   if done==0 or len(after)>=before:raise RuntimeError('no reduction: moves %d before %d after %d'%(done,before,len(after)))
+   return done,before,len(after)
+ finally:k.CloseHandle(h)
+def test(volume):
+ path=Path(r'D:\WSL\defrag-test')/('test-'+uuid.uuid4().hex+'.tmp')
+ try:
+  with path.open('xb') as f:
+   control(c.c_void_p(msvcrt.get_osfhandle(f.fileno())),0x900c4,b'')
+   f.write(os.urandom(2*size));f.seek(3*size);f.write(os.urandom(size));f.flush();os.fsync(f.fileno())
+  expected=hashlib.sha256(path.read_bytes()).digest()
+  print('fixture result',batch(path,volume,1,True),flush=True)
+  assert hashlib.sha256(path.read_bytes()).digest()==expected
+ finally:path.unlink(missing_ok=True)
+if __name__=='__main__':
+ volume=open_handle(r'\\.\D:',0x80000000,3,0)
+ try:
+  test(volume)
+  if sys.argv[1:] == ['--apply']:
+   stopped();last=attr()
+   for step in range(250):
+    if last<165000:break
+    stopped()
+    if shutil.disk_usage('D:/').free < 7*(1<<30):raise RuntimeError('D free space fell')
+    done,b,a=batch(p,volume,8 if step==0 else 512)
+    import time
+    for attempt in range(12):
+     proc=subprocess.run(['fsutil','file','optimizeMetadata',str(p)],capture_output=True)
+     if not proc.returncode:break
+     if b'809' not in proc.stdout+proc.stderr:raise RuntimeError(proc.stdout+proc.stderr)
+     time.sleep(2)
+    else:raise RuntimeError('metadata optimization busy')
+    current=attr()
+    print('batch',step,'verified MiB',done*size/(1<<20),'extents',b,'->',a,'attribute bytes',last,'->',current,flush=True)
+    if current>last:raise RuntimeError('packed attribute list grew')
+    last=current
+ finally:k.CloseHandle(volume)
+
+
+
+

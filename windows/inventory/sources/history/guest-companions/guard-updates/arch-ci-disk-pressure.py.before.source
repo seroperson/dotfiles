@@ -1,0 +1,43 @@
+"""Adjust only the local GitLab Docker slice when the Arch host is under pressure."""
+import os
+from pathlib import Path
+import time
+
+MIB = 1 << 20
+GIB = 1 << 30
+LIMIT = str(12 * MIB)
+CONTROL = Path("/sys/fs/cgroup/background.slice/background-gitlabci.slice/io.max")
+SAMPLE = Path("/mnt/d/WSL/check-wsl-disk.log.last-metadata")
+HEARTBEAT = Path("/mnt/c/Program Files/Arch WSL Disk Maintenance/last-full-check.txt")
+
+def desired(metadata, free, age, previous):
+    if not 0 <= metadata <= 262144 or not 0 <= age <= 8*60:
+        return LIMIT
+    if metadata >= 165000 or free <= 20*GIB:
+        return LIMIT
+    if metadata < 160000 and free >= 24*GIB:
+        return "max"
+    return previous
+
+def main():
+    if not CONTROL.exists():
+        return
+    root = os.stat("/").st_dev
+    device = f"{os.major(root)}:{os.minor(root)}"
+    rows = (line.split() for line in CONTROL.read_text().splitlines())
+    fields = next((row[1:] for row in rows if row and row[0] == device), [])
+    current = next((f[5:] for f in fields if f.startswith("wbps=")), "max")
+    try:
+        if not os.path.ismount("/mnt/d"):
+            raise OSError("Windows drive is not mounted")
+        size = os.statvfs("/mnt/d")
+        value = desired(int(SAMPLE.read_text().strip()), size.f_bavail*size.f_frsize,
+                        time.time()-HEARTBEAT.stat().st_mtime, current)
+    except (OSError, ValueError):
+        value = LIMIT
+    if value != current:
+        CONTROL.write_text(f"{device} wbps={value}\n")
+        print(f"Local GitLab runner write limit for {device} changed to {value}.")
+
+if __name__ == "__main__":
+    main()

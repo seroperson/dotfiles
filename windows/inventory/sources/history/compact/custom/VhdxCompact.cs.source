@@ -1,0 +1,174 @@
+// Offline in-place compaction of a dynamic (non-differencing) VHDX that may be an NTFS sparse file.
+// Moves payload blocks that live beyond the target end of file into free 1 MiB slots below it,
+// updates the BAT entry after the data is flushed, and truncates the file once nothing points past the new end.
+// Needs VhdxFile (VhdxMerge.cs) and Ntfs (NtfsHelpers.cs). C# 5 for Windows PowerShell 5.1 Add-Type.
+//
+// Modes:
+//   Preview(path)                     read-only stats
+//   Plan(path, planFile)              read-only; writes "vblock srcSlot dstSlot" lines (also the list to hash)
+//   ClearStaleOffsets(path)           zero the file offset of every non-present entry (keeps its state)
+//   ExecuteBatch(path, planFile, max) performs up to max pending moves, returns moves done (0 = nothing left)
+//   Truncate(path)                    cuts the file after the highest slot a present entry uses
+//   Check(path, planFile)             read-only; every planned block points to its dst, no duplicates, nothing past EOF
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+
+public static class VhdxCompact {
+  public static List<string> Log = new List<string>();
+  static void L(string s) { Log.Add(s); }
+  const long MB = 1L << 20;
+  const int Chunk = 64 * 1024; // NTFS sparse allocation unit
+
+  static void Validate(VhdxFile v) {
+    if (v.HasParent) throw new Exception("differencing VHDX not supported");
+    if (v.BlockSize != MB) throw new Exception("only 1 MiB blocks supported, got " + v.BlockSize);
+  }
+  static bool IsSb(VhdxFile v, long i) { return ((i + 1) % (v.ChunkRatio + 1)) == 0; }
+  static long FirstDataSlot(VhdxFile v) { return (v.BatOffset + v.TotalBat * 8 + MB - 1) / MB; }
+
+  // Present-entry map: slot -> BAT index. Throws on duplicates or unexpected states.
+  static Dictionary<long, long> PresentSlots(VhdxFile v, out long maxSlot) {
+    var map = new Dictionary<long, long>(); maxSlot = 0;
+    for (long i = 0; i < v.TotalBat; i++) {
+      ulong e = v.Bat[i];
+      if (IsSb(v, i)) { if (e != 0) throw new Exception("sector bitmap entry " + i + " is not zero"); continue; }
+      int s = VhdxFile.State(e);
+      if (s == 1 || s == 4 || s == 5 || s == 7) throw new Exception("entry " + i + " has unexpected state " + s);
+      if (s != 6) continue;
+      long slot = VhdxFile.OffMB(e);
+      if (slot < FirstDataSlot(v)) throw new Exception("entry " + i + " points into the metadata area");
+      if (map.ContainsKey(slot)) throw new Exception("duplicate offset " + slot + "MB (entries " + map[slot] + " and " + i + ")");
+      map[slot] = i; if (slot > maxSlot) maxSlot = slot;
+    }
+    return map;
+  }
+
+  public static void Preview(string path) {
+    Log.Clear();
+    var v = new VhdxFile(path, false);
+    try {
+      Validate(v);
+      long maxSlot; var present = PresentSlots(v, out maxSlot);
+      long first = FirstDataSlot(v), slots = v.Fs.Length / MB, stale = 0;
+      for (long i = 0; i < v.TotalBat; i++) if (!IsSb(v, i) && VhdxFile.State(v.Bat[i]) != 6 && VhdxFile.OffMB(v.Bat[i]) != 0) stale++;
+      long target = first + present.Count, toMove = 0;
+      foreach (var s in present.Keys) if (s >= target) toMove++;
+      L(string.Format("file slots {0:N0} ({1:N1} GiB), metadata slots {2}, present blocks {3:N0}, highest used slot {4:N0}", slots, slots / 1024.0, first, present.Count, maxSlot));
+      L(string.Format("target end slot {0:N0} ({1:N1} GiB); blocks to move {2:N0} ({3:N1} GiB); non-present entries with stale offsets {4:N0}", target, target / 1024.0, toMove, toMove / 1024.0, stale));
+    } finally { v.Close(); }
+  }
+
+  public static void Plan(string path, string planFile) {
+    Log.Clear();
+    var v = new VhdxFile(path, false);
+    try {
+      Validate(v);
+      long maxSlot; var present = PresentSlots(v, out maxSlot);
+      long first = FirstDataSlot(v), target = first + present.Count;
+      // stale offsets of non-present entries count as free: ClearStaleOffsets runs before any move
+      var free = new List<long>();
+      for (long s = first; s < target; s++) if (!present.ContainsKey(s)) free.Add(s);
+      var movers = new List<long>();
+      foreach (var s in present.Keys) if (s >= target) movers.Add(s);
+      movers.Sort(); movers.Reverse(); // highest slots first, so the file can be cut progressively
+      if (movers.Count > free.Count) throw new Exception("not enough free slots: " + movers.Count + " vs " + free.Count);
+      using (var w = new StreamWriter(planFile, false, Encoding.ASCII)) {
+        for (int k = 0; k < movers.Count; k++) {
+          long src = movers[k], idx = present[src];
+          long vb = idx - idx / (v.ChunkRatio + 1);
+          w.WriteLine(vb + " " + src + " " + free[k]);
+        }
+      }
+      L(string.Format("plan: {0:N0} moves into slots below {1:N0}; file can shrink from {2:N1} to {3:N1} GiB", movers.Count, target, v.Fs.Length / (double)(1L << 30), target / 1024.0));
+    } finally { v.Close(); }
+  }
+
+  public static long ClearStaleOffsets(string path) {
+    Log.Clear();
+    var v = new VhdxFile(path, true);
+    long n = 0;
+    try {
+      Validate(v);
+      for (long i = 0; i < v.TotalBat; i++) {
+        if (IsSb(v, i)) continue;
+        ulong e = v.Bat[i]; int s = VhdxFile.State(e);
+        if (s == 6 || VhdxFile.OffMB(e) == 0) continue;
+        ulong ne = (ulong)s; // same state, file offset 0
+        v.Bat[i] = ne; v.Fs.Position = v.BatOffset + i * 8; v.Fs.Write(BitConverter.GetBytes(ne), 0, 8); n++;
+      }
+      v.Fs.Flush(true);
+      L("cleared stale offsets: " + n);
+    } finally { v.Close(); }
+    return n;
+  }
+
+  static bool AllZero(byte[] b, int off, int len) { for (int i = off; i < off + len; i += 8) if (BitConverter.ToUInt64(b, i) != 0) return false; return true; }
+
+  public static int ExecuteBatch(string path, string planFile, int max) {
+    Log.Clear();
+    var v = new VhdxFile(path, true);
+    int done = 0, skipped = 0;
+    try {
+      Validate(v);
+      long maxSlot; var present = PresentSlots(v, out maxSlot);
+      // destinations may be slots that non-present entries still named; ClearStaleOffsets must have run
+      for (long i = 0; i < v.TotalBat; i++)
+        if (!IsSb(v, i) && VhdxFile.State(v.Bat[i]) != 6 && VhdxFile.OffMB(v.Bat[i]) != 0)
+          throw new Exception("entry " + i + " is not present but still has a file offset; run ClearStaleOffsets first");
+      var srcAlloc = Ntfs.AllocatedRanges(v.Fs);
+      var buf = new byte[MB];
+      foreach (var line in File.ReadAllLines(planFile)) {
+        if (done >= max) break;
+        var p = line.Split(' '); long vb = long.Parse(p[0]), src = long.Parse(p[1]), dst = long.Parse(p[2]);
+        long idx = v.Idx(vb); ulong e = v.Bat[idx];
+        ulong atSrc = ((ulong)src << 20) | 6UL, atDst = ((ulong)dst << 20) | 6UL;
+        if (e == atDst) { skipped++; continue; }
+        if (e != atSrc) throw new Exception("vblock " + vb + ": BAT " + e.ToString("x") + " is neither src " + src + " nor dst " + dst);
+        if (present.ContainsKey(dst)) throw new Exception("dst slot " + dst + " is in use by entry " + present[dst]);
+        v.Fs.Position = src * MB; int r = 0; while (r < (int)MB) { int n = v.Fs.Read(buf, r, (int)MB - r); if (n <= 0) throw new IOException("short read at slot " + src); r += n; }
+        for (int c = 0; c < (int)MB; c += Chunk) {
+          bool zero = Ntfs.Unallocated(srcAlloc, src * MB + c, Chunk) == Chunk || AllZero(buf, c, Chunk);
+          if (zero) Ntfs.ZeroData(v.Fs, dst * MB + c, Chunk);
+          else { v.Fs.Position = dst * MB + c; v.Fs.Write(buf, c, Chunk); }
+        }
+        v.Fs.Flush(true);
+        v.Bat[idx] = atDst; v.Fs.Position = v.BatOffset + idx * 8; v.Fs.Write(BitConverter.GetBytes(atDst), 0, 8); v.Fs.Flush(true);
+        present.Remove(src); present[dst] = idx;
+        done++;
+      }
+      L(string.Format("batch: moved {0}, already done {1}", done, skipped));
+    } finally { v.Close(); }
+    return done;
+  }
+
+  public static long Truncate(string path) {
+    Log.Clear();
+    var v = new VhdxFile(path, true);
+    try {
+      Validate(v);
+      long maxSlot; var present = PresentSlots(v, out maxSlot);
+      long newLen = Math.Max(maxSlot + 1, FirstDataSlot(v)) * MB;
+      if (newLen < v.Fs.Length) { v.Fs.SetLength(newLen); v.Fs.Flush(true); L(string.Format("truncated to {0:N1} GiB", newLen / (double)(1L << 30))); }
+      return newLen;
+    } finally { v.Close(); }
+  }
+
+  public static int Check(string path, string planFile) {
+    Log.Clear();
+    var v = new VhdxFile(path, false);
+    try {
+      Validate(v);
+      long maxSlot; var present = PresentSlots(v, out maxSlot); // throws on duplicates / bad states
+      int bad = 0;
+      foreach (var line in File.ReadAllLines(planFile)) {
+        var p = line.Split(' '); long vb = long.Parse(p[0]), dst = long.Parse(p[2]);
+        if (v.Bat[v.Idx(vb)] != (((ulong)dst << 20) | 6UL)) { bad++; if (bad <= 10) L("not moved: vblock " + vb); }
+      }
+      if ((maxSlot + 1) * MB > v.Fs.Length) { bad++; L("a present block points past EOF"); }
+      L(string.Format("check: present {0:N0}, highest slot {1:N0}, file {2:N1} GiB, problems {3}", present.Count, maxSlot, v.Fs.Length / (double)(1L << 30), bad));
+      return bad;
+    } finally { v.Close(); }
+  }
+}

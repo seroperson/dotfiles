@@ -1,0 +1,48 @@
+from build_headroom import *
+from bisect import bisect_right,bisect_left
+from collections import Counter,defaultdict
+from itertools import chain
+import time
+Z=256
+def bitmap(vol):
+ buf=c.create_string_buffer(48<<20)
+ n=control(vol,0x9006f,struct.pack('<q',0),buf)
+ start,total=struct.unpack_from('<qq',buf)
+ assert start==0 and n>=16+(total+7)//8
+ return buf.raw[16:n],total
+def free_runs(bits,total):
+ for m in re.finditer(b'\x00{2,}',bits):
+  a=(m.start()*8+15)//16*16;b=min(total,m.end()*8)//16*16
+  if b>a:yield a,b
+def target_zones(ext,bits,total,free):
+ phys=sorted((l,l+b-a,a) for a,b,l in ext if l>=0)
+ starts=[l for l,b,v in phys]
+ zones={zone for a,b in free for zone in range(a//Z,(b-1)//Z+1)}
+ for zone in zones:
+  p0=zone*Z;p1=p0+Z
+  if p1>total:continue
+  used=int.from_bytes(bits[p0//8:p1//8],'little').bit_count()
+  if used>Z*0.90:continue
+  i=max(0,bisect_right(starts,p0)-1)
+  found=0;blockers=[];splits=0
+  while i<len(phys) and phys[i][0]<p1:
+   l,b,v=phys[i];i+=1
+   left=max(l,p0);right=min(b,p1)
+   if left>=right:continue
+   a=(v+left-l)//16*16;end=(v+right-l+15)//16*16
+   if a<v or end>v+b-l:break
+   found+=right-left
+   splits+=int(a>v)+int(end<v+b-l)
+   blockers.append((a,end))
+  if found==used:yield (splits,len(blockers),sum(b-a for a,b in blockers),p0,blockers)
+def describe():
+ vol=open_handle(r'\\.\D:',0x80000000,3,0)
+ try:
+  bits,total=bitmap(vol);free=list(free_runs(bits,total))
+  with p.open('rb') as f: e=list(extents(f))
+  zones=list(target_zones(e,bits,total,free))
+  print('zero/small obstructions counts',sorted(Counter(min(8,len(x[-1])) for x in zones).items()))
+  print('free bins by log2 cluster count',sorted(Counter((b-a).bit_length() for a,b in free).items()))
+  print('top logical candidates:',ranges(e)[:3],flush=True)
+ finally:k.CloseHandle(vol)
+if __name__=='__main__':describe()

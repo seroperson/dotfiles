@@ -1,0 +1,52 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class Ntfs {
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool DeviceIoControl(SafeFileHandle h, uint code, long[] inBuf, int inSize, long[] outBuf, int outSize, out int ret, IntPtr ov);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr inBuf, int inSize, IntPtr outBuf, int outSize, out int ret, IntPtr ov);
+
+  const uint FSCTL_QUERY_ALLOCATED_RANGES = 0x940CF;
+  const uint FSCTL_SET_ZERO_DATA = 0x980C8;
+
+  // All allocated ranges [offset, length] of the file, sorted.
+  public static List<long[]> AllocatedRanges(FileStream fs) {
+    var res = new List<long[]>(); long start = 0, len = fs.Length; long[] outb = new long[2 * 8192];
+    while (true) {
+      long[] inb = { start, len - start }; int ret;
+      bool ok = DeviceIoControl(fs.SafeFileHandle, FSCTL_QUERY_ALLOCATED_RANGES, inb, 16, outb, outb.Length * 8, out ret, IntPtr.Zero);
+      int err = Marshal.GetLastWin32Error();
+      if (!ok && err != 234) throw new IOException("QUERY_ALLOCATED_RANGES failed, win32 error " + err);
+      int n = ret / 16;
+      for (int i = 0; i < n; i++) res.Add(new long[] { outb[2 * i], outb[2 * i + 1] });
+      if (ok || n == 0) break;
+      start = outb[2 * (n - 1)] + outb[2 * (n - 1) + 1];
+    }
+    return res;
+  }
+
+  // Bytes of [off, off+len) that are NOT allocated (holes).
+  public static long Unallocated(List<long[]> r, long off, long len) {
+    int lo = 0, hi = r.Count - 1, idx = r.Count;
+    while (lo <= hi) { int m = (lo + hi) / 2; if (r[m][0] + r[m][1] > off) { idx = m; hi = m - 1; } else lo = m + 1; }
+    long covered = 0, end = off + len;
+    for (int i = idx; i < r.Count && r[i][0] < end; i++) {
+      long a = Math.Max(off, r[i][0]), b = Math.Min(end, r[i][0] + r[i][1]);
+      if (b > a) covered += b - a;
+    }
+    return len - covered;
+  }
+
+  // Deallocate [off, off+len) of a sparse file (punch a hole).
+  public static void ZeroData(FileStream fs, long off, long len) {
+    long[] inb = { off, off + len }; int ret;
+    if (!DeviceIoControl(fs.SafeFileHandle, FSCTL_SET_ZERO_DATA, inb, 16, null, 0, out ret, IntPtr.Zero))
+      throw new IOException("SET_ZERO_DATA failed, win32 error " + Marshal.GetLastWin32Error());
+  }
+
+  public static int LastError() { return Marshal.GetLastWin32Error(); }
+}

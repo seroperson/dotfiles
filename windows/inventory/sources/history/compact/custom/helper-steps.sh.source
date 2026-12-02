@@ -1,0 +1,51 @@
+#!/bin/sh
+# Root in disk-helper. Steps over the detached archlinux filesystem (found by UUID), logging to the compact log.
+# Usage: helper-steps.sh <fs-uuid> <log> pre|mount|trim <offsetGiB> <lenGiB>|post|hash <list> <out>
+set -u
+uuid=$1 log=$2 step=$3 mnt=/mnt/archlinux-check
+say() { echo "$(date -u '+%F %T') UTC  helper: $*" | tee -a "$log"; }
+fail() { say "FAILED: $*"; exit 1; }
+field() { dumpe2fs -h "$dev" 2>/dev/null | sed -n "s/^$1: *//p"; }
+dev=
+for d in /dev/sd?; do
+  [ -b "$d" ] || continue
+  [ "$(dumpe2fs -h "$d" 2>/dev/null | sed -n 's/^Filesystem UUID: *//p')" = "$uuid" ] || continue
+  [ -z "$dev" ] || fail "both $dev and $d carry $uuid"
+  dev=$d
+done
+[ -n "$dev" ] || fail "no block device carries $uuid"
+fsck_clean() { e2fsck -f -n "$dev" >> "$log" 2>&1; rc=$?; [ $rc -eq 0 ] || fail "e2fsck -f -n exit $rc $1"; say "e2fsck -f -n clean $1"; }
+
+case $step in
+pre)
+  grep -q "^$dev " /proc/mounts && fail "$dev is mounted"
+  e2fsck -n "$dev" 2>&1 | head -n 5 | grep -q 'is in use' && fail "$dev is in use"
+  say "$dev: $(field 'Block count') blocks, state $(field 'Filesystem state'), $(e2fsck -V 2>&1 | head -n 1)"
+  e2fsck -f -p "$dev" >> "$log" 2>&1; rc=$?
+  say "e2fsck -f -p exit $rc"
+  [ $rc -le 1 ] || fail "e2fsck -f -p exit $rc, the filesystem needs a manual check"
+  fsck_clean "after the preen"
+  say "pre ok" ;;
+mount)
+  grep -q " $mnt " /proc/mounts && { say "already mounted at $mnt"; exit 0; }
+  mkdir -p "$mnt"; mount -t ext4 -o noatime "$dev" "$mnt" || fail "mount failed"
+  say "mounted $dev at $mnt" ;;
+trim)
+  grep -q " $mnt " /proc/mounts || fail "not mounted"
+  out=$(fstrim -v -o "$(( $4 * 1073741824 ))" -l "$(( $5 * 1073741824 ))" "$mnt" 2>&1); rc=$?
+  say "fstrim @${4}G+${5}G exit $rc: $out"
+  [ $rc -eq 0 ] || exit 1 ;;
+post)
+  if grep -q " $mnt " /proc/mounts; then umount "$mnt" || fail "umount failed"; fi
+  say "unmounted"
+  fsck_clean "after the trim"
+  say "done ok" ;;
+hash)
+  grep -q "^$dev " /proc/mounts && fail "$dev is mounted"
+  list=$4 out=$5; : > "$out"
+  tr -d '\r' < "$list" | while read vb rest; do
+    echo "$vb $(dd if="$dev" bs=1M skip="$vb" count=1 iflag=direct 2>/dev/null | sha256sum | cut -d' ' -f1)"
+  done > "$out"
+  say "hashed $(wc -l < "$out") blocks into $out" ;;
+*) fail "unknown step $step" ;;
+esac

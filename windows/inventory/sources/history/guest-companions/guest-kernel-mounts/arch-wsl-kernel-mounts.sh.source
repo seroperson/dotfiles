@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+dev=$(findmnt -nro SOURCE /)
+test "$(cat /sys/class/block/${dev##*/}/backend)" = "$(cat /etc/arch-online-storage-id)"
+version=$(uname -r)
+for dir in "/usr/lib/modules/$version" "/usr/src/linux-headers-$version"; do
+    source="/.arch-wsl-bootstrap$dir"
+    if ! mountpoint -q "$source"; then continue; fi
+    mkdir -p "$dir"
+    if ! mountpoint -q "$dir"; then
+        mount --bind "$source" "$dir"
+        mount --make-private "$dir"
+    fi
+    test "$(stat -Lc '%d:%i' "$source")" = "$(stat -Lc '%d:%i' "$dir")"
+done

@@ -1,0 +1,96 @@
+import ctypes
+import os
+import re
+import subprocess
+from array import array
+from bisect import bisect_right
+from uuid import UUID
+import struct
+from ntfs_layout import p, extents
+
+os.environ['WSL_UTF8'] = '1'
+def running():
+    return set(subprocess.check_output(['wsl','-l','--running','-q'],encoding='utf8').split())
+if running() != {'disk-helper'}:
+    raise SystemExit('Run while Arch is stopped and only disk-helper is running, with the Arch VHDX attached bare.')
+check = """set -eu
+dev=$(blkid -t UUID=584e7561-1c94-46e0-83aa-0f371edb2b90 -o device)
+test -b "$dev"
+test "$(blockdev --getsize64 "$dev")" = 1099511627776
+test -z "$(lsblk -nro MOUNTPOINTS "$dev" | tr -d '[:space:]')"
+LC_ALL=C dumpe2fs "$dev" 2>/dev/null
+"""
+snapshot=subprocess.check_output(['wsl','-d','disk-helper','-u','root','--exec','sh','-se'],input=check.encode()).decode()
+def field(label):
+    return re.search('^'+label+r':\s*(\d+)',snapshot,re.M).group(1)
+if field('Block size') != '4096' or not re.search(r'^Filesystem state:\s+clean\s*$',snapshot,re.M):
+    raise SystemExit('Expected a clean 4 KiB ext4 filesystem')
+sectors,sectorbytes,unused,total=[ctypes.c_ulong() for _ in range(4)]
+if not ctypes.windll.kernel32.GetDiskFreeSpaceW('D:\\',*[ctypes.byref(x) for x in (sectors,sectorbytes,unused,total)]) or sectors.value*sectorbytes.value!=4096:
+    raise SystemExit('Expected 4 KiB NTFS clusters')
+M = 1 << 20
+with p.open("rb") as f:
+    f.seek(192 << 10)
+    regions = f.read(64 << 10)
+    assert regions[:4] == b"regi"
+    entries = {}
+    for i in range(struct.unpack_from("<I", regions, 8)[0]):
+        guid, offset, length, _ = struct.unpack_from("<16sQII", regions, 16+32*i)
+        entries[str(UUID(bytes_le=guid))] = (offset,length)
+    mo, ml = entries["8b7ca206-4790-4b9a-b8fe-575f050f886e"]
+    f.seek(mo); meta = f.read(ml)
+    assert meta[:8] == b"metadata"
+    items = {}
+    for i in range(struct.unpack_from("<H",meta,10)[0]):
+        guid,off,length=struct.unpack_from("<16sII",meta,32+32*i)
+        items[str(UUID(bytes_le=guid))] = meta[off:off+length]
+    block, flags = struct.unpack("<II",items["caa16737-fa36-4d43-b3b6-33f0aa44e76b"])
+    sector, = struct.unpack("<I",items["8141bf1d-a96f-4709-ba47-f233a8faab5f"])
+    disk, = struct.unpack("<Q",items["2fa54224-cd1b-4876-b211-5dbed83bf4b8"])
+    assert block == M and disk == 1<<40 and not flags & 2
+    ratio = (1<<23)*sector//block
+    bo, bl = entries["2dc27766-f623-4200-9d64-115e9bfd4a08"]
+    f.seek(bo); bat=memoryview(f.read(bl)).cast("Q")
+    layout=list(extents(f))
+    starts=array("Q",(a for a,b,l in layout))
+    logical_size=p.stat().st_size
+groups=[]
+for line in re.findall(r"^  Free blocks: *([^\r\n]*)",snapshot,re.M):
+    for item in line.split(","):
+        item=item.strip()
+        if not item:continue
+        parts=item.split("-")
+        a=int(parts[0]); b=int(parts[-1])+1
+        if groups and groups[-1][1]==a:groups[-1]=(groups[-1][0],b)
+        else:groups.append((a,b))
+from collections import Counter
+size=Counter()
+hist=Counter()
+aligned=0
+
+for a,b in groups:
+    size['free']+=b-a
+    while a<b:
+        g=a//256;end=min(b,(g+1)*256)
+        entry=bat[g+g//ratio]
+        if entry&7==6:
+            lo=(entry>>20)*256+a%256;hi=lo+(end-a)
+            i=bisect_right(starts,lo)-1;j=bisect_right(starts,hi-1)
+            for x,y,l in layout[i:j]:
+                if l<0:continue
+                p0=max(x,lo);p1=min(y,hi);n=p1-p0
+                size['backed']+=n
+                aa=(p0+15)//16*16;bb=p1//16*16
+                if bb>aa:
+                    aligned+=bb-aa
+                    hist[(bb-aa)//16]+=1
+        a=end
+if running() != {'disk-helper'}:
+    raise SystemExit('Helper state changed during measurement')
+subprocess.run(['wsl','-d','disk-helper','-u','root','--exec','sh','-se'],input=check.split('LC_ALL=C')[0].encode(),check=True)
+if size['free'] != int(field('Free blocks')):
+    raise SystemExit('Free-block count or WSL state changed; discard this reading.')
+for key in ('free','backed'):
+    print(f'{key} bytes {size[key]*4096} ({size[key]*4096/2**30:.3f} GiB)')
+print(f'Already sparse {(size["free"]-size["backed"])*4096/2**30:.3f} GiB')
+print(f'64 KiB-aligned physically backed {aligned*4096/2**30:.3f} GiB in {sum(hist.values())} ranges')

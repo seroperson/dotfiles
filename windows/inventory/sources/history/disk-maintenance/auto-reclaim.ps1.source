@@ -1,0 +1,48 @@
+$ErrorActionPreference='Stop'
+$env:WSL_UTF8='1'
+$disk='D:\WSL\archlinux\ext4.vhdx'
+$wsl="$env:windir\System32\wsl.exe"
+$fs="$env:windir\System32\fsutil.exe"
+$cursor=Join-Path $PSScriptRoot 'reclaim-offset.txt'
+function Available { ([IO.DriveInfo]::new('D')).AvailableFreeSpace }
+function Idle { $r=& $wsl --list --running --quiet; return ($LASTEXITCODE -eq 0 -and !(($r|Out-String).Trim())) }
+function SafeMetadata {
+ $r=& $fs file queryOptimizeMetadata $disk; if($LASTEXITCODE){return $false}
+ $s=$r -join "`n"; $v=[regex]::Matches($s,'(?m):[ \t]*(\d+)[ \t]+\(0x');$c=[regex]::Matches($s,'(?m):[ \t]*(\d+)[ \t]*\r?$')
+ return ($v.Count -eq 3 -and [long]$v[0].Groups[1].Value -lt 180000 -and $c.Count -eq 6 -and $c[4].Groups[1].Value -eq '0' -and $c[5].Groups[1].Value -eq '0')
+}
+if((Available) -ge 20GB -or !(Idle) -or !(SafeMetadata)){return}
+if((Test-Path $cursor) -and (Get-Item $cursor).LastWriteTime -gt (Get-Date).AddHours(-1)){return}
+$offset=0L
+if(Test-Path $cursor){$offset=[long]([IO.File]::ReadAllText($cursor))}
+if($offset -lt 0 -or $offset -ge 1TB -or $offset % 64MB){throw 'Invalid reclaim cursor'}
+[IO.File]::WriteAllText($cursor,"$offset")
+function Guest([string]$body) {
+ $out=($body.Replace("`r",'')+"`n#") | & $wsl -d disk-helper -u root --exec /bin/sh -se
+ if($LASTEXITCODE){throw "Offline reclaim helper exit $LASTEXITCODE"}
+}
+$attached=$false
+$identify='dev=$(blkid -t UUID=584e7561-1c94-46e0-83aa-0f371edb2b90 -o device); test -b "$dev"; test "$(blockdev --getsize64 "$dev")" = 1099511627776; m=/run/arch-auto-reclaim'
+try {
+ & $wsl -d disk-helper -u root --exec /bin/true
+ if($LASTEXITCODE){throw 'Helper unavailable'}
+ $names=& $wsl --list --running --quiet
+ if($LASTEXITCODE -or (($names|Out-String).Trim() -ne 'disk-helper')){return}
+ & $wsl --mount --vhd $disk --bare | Out-Null
+ if($LASTEXITCODE){throw 'Disk unavailable for exclusive offline attachment'}
+ $attached=$true
+ Guest ($identify+'; test -z "$(lsblk -no MOUNTPOINTS "$dev" | tr -d "[:space:]")"; dumpe2fs -h "$dev" 2>/dev/null | grep -Eq "^Filesystem state: +clean$"; e2fsck -fn "$dev" >/tmp/arch-reclaim-check.log 2>&1; mkdir -p "$m"; mount -o rw,nodiscard,noatime "$dev" "$m"')
+ $before=Available
+ for($i=0;$i -lt 128 -and (SafeMetadata) -and (Available) -lt 24GB;$i++){
+    Guest ($identify+'; test "$(findmnt -nro SOURCE --target "$m")" = "$dev"; fstrim -o '+$offset+' -l 67108864 -m 1048576 "$m"')
+    $offset=($offset+64MB)%1TB
+    [IO.File]::WriteAllText($cursor,"$offset")
+ }
+ "Offline reclaim completed $i bounded requests. Host free bytes $before -> $(Available)."
+} finally {
+ if($attached){
+   Guest ($identify+'; if mountpoint -q "$m"; then test "$(findmnt -nro SOURCE --target "$m")" = "$dev"; umount "$m"; fi')
+   & $wsl --unmount $disk | Out-Null
+   if($LASTEXITCODE){throw 'Could not detach offline disk'}
+ }
+}

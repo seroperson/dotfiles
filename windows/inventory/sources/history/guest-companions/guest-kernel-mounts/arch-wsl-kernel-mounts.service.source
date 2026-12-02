@@ -1,0 +1,14 @@
+[Unit]
+Description=Expose WSL kernel modules and headers in the Arch root
+DefaultDependencies=no
+After=-.mount
+Before=systemd-modules-load.service sysinit.target zram-swap.service
+ConditionPathExists=/etc/arch-online-storage-id
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/arch-wsl-kernel-mounts
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,38 @@
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import importlib
+import shutil
+import subprocess
+from flex_placement import attr, k, open_handle, p, stopped
+direct=importlib.import_module('direct-layout')
+adjacent=importlib.import_module('adjacent-layout')
+def pack():
+    r=subprocess.run(['fsutil','file','optimizeMetadata',str(p)],capture_output=True)
+    if r.returncode and b'809' not in r.stdout+r.stderr:
+        raise RuntimeError('NTFS rejected metadata packing: '+str(r.returncode))
+    return r.returncode==0
+def main():
+    stopped()
+    if not pack():
+        print('Windows reports the optimizer still busy at startup',flush=True)
+        return 2
+    direct.fixture()
+    adjacent.fixture()
+    vol=open_handle(r'\\.\D:',0x80000000,3,0)
+    try:
+        for step in range(80):
+            stopped()
+            before=attr()
+            if before<=155000:return 0
+            if before>=205000 or shutil.disk_usage('D:/').free<10*2**30:return 2
+            moved,gain=direct.inspect(vol,p,True,320)
+            if not moved:moved,gain=adjacent.pass_once(vol,p,True,600)
+            packed=pack()
+            after=attr()
+            print(step,'moved',moved,'runs removed',gain,'packed',packed,'bytes',before,'->',after,flush=True)
+            if after<=155000:return 0
+            if not packed or not moved or after>before:return int(after>=165000)
+    finally:k.CloseHandle(vol)
+    return int(attr()>=165000)
+sys.exit(main())

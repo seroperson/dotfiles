@@ -1,0 +1,116 @@
+from flex_placement import locked, read_range, bitmap, extents, open_handle, move, control, stopped, attr, pack, k, p, K
+from pathlib import Path
+from bisect import bisect_right
+import hashlib, os, ctypes, msvcrt, sys, re, uuid, shutil
+from collections import defaultdict, Counter
+
+def gaps(bits, total):
+    # Each gap of at least 16 bits contains at least one complete zero byte.
+    for match in re.finditer(b'\x00+', bits):
+        left, right = match.span()
+        lo, hi = left*8, right*8
+        if left:
+            lo -= 8 - bits[left-1].bit_length()
+        if right < len(bits):
+            n = bits[right]
+            hi += (n & -n).bit_length()-1
+        hi = min(hi, total)
+        if hi-lo >= 16:
+            yield lo, hi
+
+def relocate(vol, handle, vcn, lcn, length):
+    assert vcn % 16 == length % 16 == 0 and 0 < length <= 256
+    before = read_range(handle, vcn*K, length*K)
+    move(vol, handle, vcn, lcn, length)
+    if read_range(handle, vcn*K, length*K) != before:
+        (Path(__file__).parent / ('retained-%d.bin'%vcn)).write_bytes(before)
+        raise RuntimeError('readback mismatch')
+
+def holes(layout):
+    out = []
+    for a,b,l in layout:
+        if l < 0:
+            if out and out[-1][1] == a: out[-1] = out[-1][0], b
+            else: out.append((a,b))
+    return out
+
+def inspect(vol, path, real, limit):
+    with locked(path) as h, path.open('rb') as f:
+        layout = list(extents(f))
+        starts = [a for a,b,l in layout]
+        bins = defaultdict(list)
+        def add(a,b):
+            if b-a >= 16: bins[min(256, (b-a)//16*16)].append((a,b))
+        bits,total = bitmap(vol)
+        for a,b in gaps(bits,total): add(a,b)
+        print('free spans', {n:len(q) for n,q in sorted(bins.items())},flush=True)
+        candidates = []
+        for width in (16,32,64,128,256):
+            if not any(n>=width and q for n,q in bins.items()): continue
+            seen=set()
+            for a,b,l in layout:
+                if l<0 or a%width==0: continue
+                start=a//width*width
+                if start in seen: continue
+                seen.add(start)
+                end=start+width
+                if end>layout[-1][1]: continue
+                first=bisect_right(starts,start)-1
+                last=bisect_right(starts,end-1)-1
+                saved=last-first-int(start!=layout[first][0])-int(end!=layout[last][1])
+                if saved<1 or any(layout[j][2]<0 for j in range(first,last+1)):continue
+                candidates.append((saved/width,saved,width,start))
+        candidates.sort(reverse=True)
+        touched=set(); initial=attr() if real else 0
+        count=0
+        for _,saving,width,start in candidates:
+            units=range(start//16,(start+width)//16)
+            if any(u in touched for u in units):continue
+            n=next((n for n in range(width,257,16) if bins[n]),None)
+            if n is None:continue
+            dest,end=bins[n].pop()
+            relocate(vol,h,start,dest,width)
+            add(dest+width,end);touched.update(units)
+            count+=1
+            if count>=limit or (real and count%32==0 and attr()>=min(210000,initial+10000)):break
+        after=list(extents(f))
+        assert holes(layout)==holes(after)
+        if count and len(after)>=len(layout): raise RuntimeError('extent count did not improve')
+        return count,len(layout)-len(after)
+
+def fixture():
+    path=Path(os.environ['TEMP'])/('recovery-'+uuid.uuid4().hex+'.vhdx-test')
+    vol=open_handle(r'\\.\C:',0x80000000,3,0)
+    try:
+        with path.open('xb') as f:
+            handle=ctypes.c_void_p(msvcrt.get_osfhandle(f.fileno()))
+            control(handle,0x900c4,None)
+            f.write(os.urandom(2<<20));f.seek(3<<20);f.write(os.urandom(1<<20))
+        digest=hashlib.sha256(path.read_bytes()).digest()
+        bits,total=bitmap(vol)
+        gap=next(a for a,b in gaps(bits,total) if b-a>1024)
+        with locked(path) as h:
+            for i in range(8):relocate(vol,h,i*16,(gap//16+1)*16+i*32+1,16)
+        n,delta=inspect(vol,path,False,8)
+        assert n>0 and delta>0 and hashlib.sha256(path.read_bytes()).digest()==digest
+        print('verified unaligned placement on sparse disposable file',delta,flush=True)
+    finally:
+        k.CloseHandle(vol);path.unlink(missing_ok=True)
+
+if __name__=='__main__':
+    fixture()
+    if '--apply' in sys.argv:
+        stopped()
+        vol=open_handle(r'\\.\D:',0x80000000,3,0)
+        try:
+            last=pack()
+            for i in range(500):
+                if last<=163500:break
+                stopped()
+                assert shutil.disk_usage('D:/').free>10*(1<<30)
+                n,delta=inspect(vol,p,True,1000)
+                current=pack()
+                print(i,'moved',n,'extents removed',delta,'packed',last,'->',current,flush=True)
+                if not n or current>last:break
+                last=current
+        finally:k.CloseHandle(vol)

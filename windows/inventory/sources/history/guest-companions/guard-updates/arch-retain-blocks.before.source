@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+dev=$(findmnt -nro SOURCE --target /)
+test -b "$dev"
+uuid=$(blkid -p -s UUID -o value "$dev")
+test "$uuid" = 584e7561-1c94-46e0-83aa-0f371edb2b90
+queue=/sys/class/block/$(basename "$(readlink -f "$dev")")/queue/discard_max_bytes
+test -w "$queue"
+echo 0 > "$queue"
+test "$(cat "$queue")" = 0
+echo "Arch root $dev retains discarded blocks"

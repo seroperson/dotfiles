@@ -1,0 +1,134 @@
+"""Verify or transfer the offline Arch image. Writes require explicit transfer mode."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from parked_source import ParkedSource,file_identity
+from rolling_members import RollingCopy,blank
+from storage_slots import SlotMap,UNIT
+from vhdx_readonly import inspect
+from windows_storage_handles import exclusive_file
+
+stage=Path(os.environ["LOCALAPPDATA"])/"WSL-Recovery"/"Arch-online-storage"
+store=Path("D:/WSL/Arch-online-storage")
+registered=Path("D:/WSL/archlinux/ext4.vhdx")
+source=store/"original-offline.vhdx"
+floor=1<<30
+
+def read_json(path):
+    return json.loads(path.read_bytes())
+
+def digest(path):
+    h=hashlib.sha256()
+    with path.open("rb") as f:
+        while data:=f.read(8<<20):h.update(data)
+    return h.hexdigest()
+
+def metadata(path):
+    data=subprocess.check_output(["fsutil","file","queryOptimizeMetadata",str(path)])
+    fields=re.findall(rb":\s*(\d+)\s*\(((?:0x[0-9a-fA-F]+|0))\)",data)
+    counts=re.findall(rb"(?m):[ \t]*(\d+)[ \t]*\r?$",data)
+    if len(fields)!=3 or len(counts)!=6 or any(int(n)!=int(h,0) for n,h in fields):
+        raise IOError("unrecognized NTFS counters")
+    return int(fields[0][0]),int(counts[-2]),int(counts[-1])
+
+def windows_healthy(path):
+    attr,active,pending=metadata(path)
+    available=shutil.disk_usage(store).free
+    if attr>=240000 or active or pending or available<floor+(32<<20):
+        raise IOError(("storage guard",attr,active,pending,available))
+    return attr,available
+
+def active_distros():
+    out=subprocess.check_output(["wsl","--list","--running","--quiet"],env=dict(os.environ,WSL_UTF8="1"),timeout=90)
+    return out.decode("utf-8-sig").replace("\x00","").split()
+
+def task_disabled():
+    return subprocess.check_output(["powershell","-NoProfile","-NonInteractive","-Command",
+        "(Get-ScheduledTask -TaskName 'WSL disk health check' -ErrorAction Stop).State.ToString()"],timeout=30).strip()==b"Disabled"
+
+def run(mode):
+    settings=read_json(stage/"store.json");identity=settings["identity"]
+    if Path(settings["directory"])!=store or (store/"migration-id").read_text()!=identity or (store/"ready.json").exists() or (store/"guest-write-phase.json").exists():
+        raise IOError("unexpected store or previous enrollment")
+    orig=read_json(stage/"source.json");receipt=read_json(stage/"pilot.json")
+    if receipt["identity"]!=identity or receipt["source"]!=orig["layout_hash"] or receipt["groups"]!=48:raise IOError("invalid pilot")
+    for item in ("slots.bin","bitmap.bin","source.json","store.json","pilot.json","source-blocks.bin","source-blocks.sha256"):
+        if digest(stage/item)!=digest(store/"recovery"/item):raise IOError("recovery files differ: "+item)
+    hashes=(stage/"source-blocks.bin").read_bytes()
+    if hashlib.sha256(hashes).hexdigest()!=receipt["oracle"]:raise IOError("unexpected reference checksums")
+    table=SlotMap.load(stage/"slots.bin",settings["geometry_hash"],settings["capacity"])
+    if digest(stage/"bootstrap-candidate.vhdx")!=(stage/"bootstrap.sha256").read_text().strip():raise IOError("bootstrap changed")
+    for name,checksum in read_json(stage/"runtime-manifest.json").items():
+        if digest(stage/"runtime"/name)!=checksum:raise IOError("unexpected runtime file: "+name)
+    parking=ParkedSource(registered,source,(orig["device"],orig["file_id"],orig["length"]),identity)
+    location=source if source.exists() else registered
+    if file_identity(location)!=parking.identity:raise IOError("wrong source file")
+    initial=windows_healthy(location)
+    with exclusive_file(location,timeout=45) as f:
+        disk=inspect(f)
+        if disk.layout_hash!=orig["layout_hash"] or disk.capacity!=settings["capacity"]:raise IOError("source layout mismatch")
+    active=active_distros()
+    if "archlinux" in active:raise IOError("Arch is running")
+    print("verified source, recovery artifacts and bootstrap; NTFS list and free bytes",initial,flush=True)
+    if mode=="check":return
+    if active or not task_disabled():raise IOError("offline transfer requires stopped distros and suspended legacy checker")
+    if mode in ("transfer","rollback"):
+        (stage/"transfer-verified.json").unlink(missing_ok=True)
+    if mode=="transfer":parking.park()
+    if not parking.is_marker() or file_identity(source)!=parking.identity:raise IOError("source parking is incomplete")
+    began=time.monotonic()
+    def guard(group):
+        if shutil.disk_usage(store).free<floor+(16<<20):raise IOError(("low D space at member",group))
+    # Each restart validates every existing destination before continuing.
+    with exclusive_file(source,writable=mode in ("transfer","rollback"),timeout=45) as current:
+        job=RollingCopy(current,table,hashes,store)
+    starts=range(0,job.ngroups,256)
+    for start in (reversed(starts) if mode=="rollback" else starts):
+        print("member",start,"of",job.ngroups,"NTFS list and free bytes",windows_healthy(source),"seconds",round(time.monotonic()-began),flush=True)
+        if not parking.is_marker() or file_identity(source)!=parking.identity:raise IOError("parked identity changed")
+        if mode in ("transfer","rollback"):
+            with exclusive_file(source,writable=True,timeout=45) as current:
+                job.src=current
+                job.run(start=start,limit=start+256,progress=guard,rollback=mode=="rollback")
+        else:
+            for group in range(start,min(start+256,job.ngroups)):
+                path=store/f"{group//256:03x}"/f"{group%256:02x}.bin"
+                indices=job.order[group*8:group*8+8]
+                if blank(path) and not any(job.slots[i] for i in indices):continue
+                if not job.check(path.read_bytes(),indices):raise IOError(("final verification failed",group))
+    if mode=="rollback":
+        with exclusive_file(source) as restored:
+            job.src=restored
+            header=inspect(restored)
+            if header.layout_hash!=orig["layout_hash"]:raise IOError("restored header mismatch")
+            for i,offset in enumerate(job.slots):
+                if offset and hashlib.sha256(job.payload(i)).digest()!=job.expected(i):
+                    raise IOError(("restored image checksum",i))
+        parking.restore_verified()
+        print("full original logical image verified and returned to its registration",flush=True)
+        return
+    if mode=="verify":
+        record={"identity":identity,"oracle":receipt["oracle"],"groups":job.ngroups}
+        tmp=stage/"transfer-verified.pending"
+        with tmp.open("wb") as out:
+            out.write(json.dumps(record).encode());out.flush();os.fsync(out.fileno())
+        tmp.replace(stage/"transfer-verified.json")
+    print(mode,"complete",job.ngroups,"members",windows_healthy(source),flush=True)
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("mode",choices=("check","transfer","verify","rollback"))
+    mode=ap.parse_args().mode
+    if mode=="check":run(mode)
+    else:
+        lock=stage/"offline-operation.lock"
+        try:
+            with lock.open("xb"):pass
+        except FileExistsError:pass
+        with exclusive_file(lock,writable=True):run(mode)

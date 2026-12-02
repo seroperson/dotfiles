@@ -1,0 +1,216 @@
+// Offline merge of a differencing VHDX (child) into its dynamic parent, in place.
+// Modes: plan (read-only: validate, stats, composite hashes), execute (write), verify (read-only: base-alone hashes).
+// C# 5 (Windows PowerShell 5.1 Add-Type).
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+
+public class VhdxFile {
+  public string Path; public FileStream Fs;
+  public long BatOffset, MetaOffset; public uint BlockSize, LogicalSector; public ulong VirtSize;
+  public bool HasParent; public long ChunkRatio, DataBlocks, TotalBat; public ulong[] Bat;
+  public ulong Seq; public Guid DataWriteGuid, LogGuid;
+
+  static readonly uint[] CrcT = MakeCrc();
+  static uint[] MakeCrc() { var t = new uint[256]; for (uint i = 0; i < 256; i++) { uint c = i; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0x82F63B78u ^ (c >> 1) : c >> 1; t[i] = c; } return t; }
+  public static uint Crc32C(byte[] b, int off, int len) { uint c = 0xFFFFFFFFu; for (int i = off; i < off + len; i++) c = CrcT[(c ^ b[i]) & 0xFF] ^ (c >> 8); return c ^ 0xFFFFFFFFu; }
+  static bool CrcOk(byte[] b) { uint stored = BitConverter.ToUInt32(b, 4); var c = (byte[])b.Clone(); c[4] = c[5] = c[6] = c[7] = 0; return Crc32C(c, 0, c.Length) == stored; }
+
+  public byte[] ReadAt(long off, int len) {
+    var b = new byte[len]; Fs.Position = off; int r = 0;
+    while (r < len) { int n = Fs.Read(b, r, len - r); if (n <= 0) throw new IOException("short read at " + off); r += n; }
+    return b;
+  }
+
+  public VhdxFile(string path, bool write) {
+    Path = path;
+    Fs = write ? new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 1 << 20, FileOptions.WriteThrough)
+               : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20);
+    if (Encoding.ASCII.GetString(ReadAt(0, 8)) != "vhdxfile") throw new Exception(path + ": not a VHDX");
+    byte[] best = null; ulong bestSeq = 0;
+    foreach (long ho in new long[] { 65536, 131072 }) {
+      var h = ReadAt(ho, 4096);
+      if (Encoding.ASCII.GetString(h, 0, 4) != "head" || !CrcOk(h)) continue;
+      ulong s = BitConverter.ToUInt64(h, 8); if (best == null || s > bestSeq) { best = h; bestSeq = s; }
+    }
+    if (best == null) throw new Exception(path + ": no valid header");
+    Seq = bestSeq;
+    DataWriteGuid = new Guid(Sub(best, 32, 16)); LogGuid = new Guid(Sub(best, 48, 16));
+    if (LogGuid != Guid.Empty) throw new Exception(path + ": LogGuid is not empty (log replay pending) - abort");
+    var rt = ReadAt(196608, 65536);
+    if (Encoding.ASCII.GetString(rt, 0, 4) != "regi" || !CrcOk(rt)) throw new Exception(path + ": bad region table");
+    uint cnt = BitConverter.ToUInt32(rt, 8);
+    for (int i = 0; i < cnt; i++) {
+      int e = 16 + i * 32; var g = new Guid(Sub(rt, e, 16)); long off = BitConverter.ToInt64(rt, e + 16);
+      if (g == new Guid("2dc27766-f623-4200-9d64-115e9bfd4a08")) BatOffset = off;
+      if (g == new Guid("8b7ca206-4790-4b9a-b8fe-575f050f886e")) MetaOffset = off;
+    }
+    var m = ReadAt(MetaOffset, 1 << 20);
+    if (Encoding.ASCII.GetString(m, 0, 8) != "metadata") throw new Exception(path + ": bad metadata");
+    int mc = BitConverter.ToUInt16(m, 10);
+    for (int i = 0; i < mc; i++) {
+      int e = 32 + i * 32; var g = new Guid(Sub(m, e, 16)); int off = (int)BitConverter.ToUInt32(m, e + 16);
+      if (g == new Guid("caa16737-fa36-4d43-b3b6-33f0aa44e76b")) { BlockSize = BitConverter.ToUInt32(m, off); HasParent = (BitConverter.ToUInt32(m, off + 4) & 2) != 0; }
+      if (g == new Guid("2fa54224-cd1b-4876-b211-5dbed83bf4b8")) VirtSize = BitConverter.ToUInt64(m, off);
+      if (g == new Guid("8141bf1d-a96f-4709-ba47-f233a8faab5f")) LogicalSector = BitConverter.ToUInt32(m, off);
+    }
+    ChunkRatio = (long)((1L << 23) * LogicalSector / BlockSize);
+    DataBlocks = (long)((VirtSize + BlockSize - 1) / BlockSize);
+    long sbBlocks = (DataBlocks + ChunkRatio - 1) / ChunkRatio;
+    TotalBat = HasParent ? sbBlocks * (ChunkRatio + 1) : DataBlocks + (DataBlocks - 1) / ChunkRatio;
+    var raw = ReadAt(BatOffset, (int)(TotalBat * 8));
+    Bat = new ulong[TotalBat]; for (long i = 0; i < TotalBat; i++) Bat[i] = BitConverter.ToUInt64(raw, (int)(i * 8));
+  }
+  static byte[] Sub(byte[] b, int o, int n) { var r = new byte[n]; Array.Copy(b, o, r, 0, n); return r; }
+  public long Idx(long vblock) { return vblock + vblock / ChunkRatio; }
+  public long SbIdx(long chunk) { return chunk * (ChunkRatio + 1) + ChunkRatio; }
+  public static int State(ulong e) { return (int)(e & 7); }
+  public static long OffMB(ulong e) { return (long)(e >> 20); }
+  public void Close() { Fs.Close(); }
+}
+
+public static class VhdxMerge {
+  public static List<string> Log = new List<string>();
+  static void L(string s) { Log.Add(s); }
+
+  // Returns composite (chain view) of one parent block, plus info on what the child changes in it.
+  // bits: per-sector flags (true = sector comes from child) for this parent block.
+  static byte[] ParentView(VhdxFile b, long bv) {
+    ulong e = b.Bat[b.Idx(bv)]; int s = VhdxFile.State(e);
+    if (s == 6) return b.ReadAt(VhdxFile.OffMB(e) << 20, (int)b.BlockSize);
+    if (s == 0 || s == 2 || s == 3) return new byte[b.BlockSize];
+    throw new Exception("parent block " + bv + " has unsupported state " + s);
+  }
+
+  static string Hex(byte[] h) { var sb = new StringBuilder(); foreach (var x in h) sb.Append(x.ToString("x2")); return sb.ToString(); }
+
+  // mode: "plan" | "execute" | "verify". hashFile: composite hashes written in plan, compared in verify.
+  public static int Run(string basePath, string childPath, string mode, string hashFile, List<long[]> baseAllocated) {
+    Log.Clear();
+    bool exec = mode == "execute";
+    var c = new VhdxFile(childPath, false);
+    var b = new VhdxFile(basePath, exec);
+    try {
+      L(string.Format("child: block={0} sector={1} virt={2} parent={3} chunk={4} bat={5} seq={6}", c.BlockSize, c.LogicalSector, c.VirtSize, c.HasParent, c.ChunkRatio, c.TotalBat, c.Seq));
+      L(string.Format("base : block={0} sector={1} virt={2} parent={3} chunk={4} bat={5} seq={6} dataWriteGuid={7}", b.BlockSize, b.LogicalSector, b.VirtSize, b.HasParent, b.ChunkRatio, b.TotalBat, b.Seq, b.DataWriteGuid));
+      if (!c.HasParent || b.HasParent) throw new Exception("expected differencing child over a dynamic base");
+      if (c.VirtSize != b.VirtSize || c.LogicalSector != b.LogicalSector) throw new Exception("geometry mismatch");
+      if (c.BlockSize % b.BlockSize != 0) throw new Exception("child block size must be a multiple of base block size");
+      int ratio = (int)(c.BlockSize / b.BlockSize);
+      int secPerChild = (int)(c.BlockSize / c.LogicalSector), secPerBase = (int)(b.BlockSize / b.LogicalSector);
+      int sec = (int)c.LogicalSector;
+
+      // sanity: base sector-bitmap entries must be NOT_PRESENT; no duplicate offsets in base
+      var used = new HashSet<long>();
+      for (long i = 0; i < b.TotalBat; i++) {
+        ulong e = b.Bat[i]; long o = VhdxFile.OffMB(e);
+        if (((i + 1) % (b.ChunkRatio + 1)) == 0) { if (e != 0) throw new Exception("base sector-bitmap entry " + i + " not zero"); continue; }
+        int s = VhdxFile.State(e);
+        if (s == 1 || s == 4 || s == 5 || s == 7) throw new Exception("base entry " + i + " unexpected state " + s);
+        if (o != 0 && !used.Add(o)) throw new Exception("base: duplicate file offset " + o + "MB");
+      }
+      long slots = b.Fs.Length >> 20;
+      // free-slot pool: unreferenced by ANY base entry, beyond metadata/BAT, fully NTFS-allocated
+      long batEndMB = (b.BatOffset + b.TotalBat * 8 + (1 << 20) - 1) >> 20;
+      var pool = new List<long>();
+      for (long s = Math.Max(12, batEndMB); s < slots; s++)
+        if (!used.Contains(s) && Ntfs.Unallocated(baseAllocated, s << 20, 1 << 20) == 0) pool.Add(s);
+      L(string.Format("base: file slots={0}, free fully-allocated slots={1}", slots, pool.Count));
+      // BAT region must be allocated (we will rewrite entries in place)
+      long batHoles = Ntfs.Unallocated(baseAllocated, b.BatOffset, b.TotalBat * 8);
+      L("base BAT region unallocated bytes: " + batHoles);
+
+      // child sector bitmap offsets
+      var sbOff = new Dictionary<long, long>();
+      long chunks = (c.DataBlocks + c.ChunkRatio - 1) / c.ChunkRatio;
+      for (long ch = 0; ch < chunks; ch++) {
+        ulong e = c.Bat[c.SbIdx(ch)]; int s = VhdxFile.State(e);
+        if (s == 6) sbOff[ch] = VhdxFile.OffMB(e) << 20; else if (s != 0) throw new Exception("child sector bitmap " + ch + " state " + s);
+      }
+
+      Dictionary<long, string> expected = null;
+      if (mode == "verify") { expected = new Dictionary<long, string>(); foreach (var line in File.ReadAllLines(hashFile)) { var p = line.Split(' '); expected[long.Parse(p[0])] = p[1]; } }
+      StreamWriter hw = mode == "plan" ? new StreamWriter(hashFile, false, Encoding.ASCII) : null;
+
+      var sha = SHA256.Create();
+      long nFull = 0, nPartial = 0, nUnmap = 0, inPlace = 0, newBlocks = 0, bytesFromChild = 0, verified = 0, mismatches = 0, poolIdx = 0, eofAppends = 0;
+      var unmapOps = new List<long[]>(); // base vblock, new state
+      var bitmapCache = new Dictionary<long, byte[]>();
+
+      for (long cb = 0; cb < c.DataBlocks; cb++) {
+        ulong ce = c.Bat[c.Idx(cb)]; int cs = VhdxFile.State(ce);
+        if (cs == 0) continue;
+        if (cs == 2 || cs == 3) { nUnmap++; for (int h = 0; h < ratio; h++) unmapOps.Add(new long[] { cb * ratio + h, cs }); continue; }
+        if (cs != 6 && cs != 7) throw new Exception("child block " + cb + " unexpected state " + cs);
+        if (cs == 6) nFull++; else nPartial++;
+        byte[] cdata = c.ReadAt(VhdxFile.OffMB(ce) << 20, (int)c.BlockSize);
+        bool[] fromChild = new bool[secPerChild];
+        if (cs == 6) { for (int t = 0; t < secPerChild; t++) fromChild[t] = true; }
+        else {
+          long ch = cb / c.ChunkRatio; if (!sbOff.ContainsKey(ch)) throw new Exception("partial block " + cb + " but no sector bitmap");
+          byte[] bm; if (!bitmapCache.TryGetValue(ch, out bm)) { bitmapCache.Clear(); bm = c.ReadAt(sbOff[ch], 1 << 20); bitmapCache[ch] = bm; }
+          int bo = (int)((cb % c.ChunkRatio) * (secPerChild / 8));
+          for (int t = 0; t < secPerChild; t++) fromChild[t] = (bm[bo + t / 8] & (1 << (t % 8))) != 0;
+        }
+        for (int h = 0; h < ratio; h++) {
+          long bv = cb * ratio + h; int s0 = h * secPerBase; bool any = false;
+          for (int t = 0; t < secPerBase; t++) if (fromChild[s0 + t]) { any = true; break; }
+          if (!any) continue;
+          if (mode == "verify") {
+            byte[] view = ParentView(b, bv);
+            string got = Hex(sha.ComputeHash(view)); string want;
+            if (!expected.TryGetValue(bv, out want)) { mismatches++; L("verify: no expected hash for " + bv); }
+            else if (got != want) { mismatches++; if (mismatches <= 20) L("MISMATCH vblock " + bv); }
+            else verified++;
+            continue;
+          }
+          ulong be = b.Bat[b.Idx(bv)]; int bs = VhdxFile.State(be);
+          byte[] comp = ParentView(b, bv);
+          for (int t = 0; t < secPerBase; t++) if (fromChild[s0 + t]) { Array.Copy(cdata, (long)(s0 + t) * sec, comp, (long)t * sec, sec); bytesFromChild += sec; }
+          if (mode == "plan") { hw.WriteLine(bv + " " + Hex(sha.ComputeHash(comp))); if (bs == 6) inPlace++; else newBlocks++; continue; }
+          // execute
+          if (bs == 6) {
+            long boff = VhdxFile.OffMB(be) << 20; int t = 0;
+            while (t < secPerBase) {
+              if (!fromChild[s0 + t]) { t++; continue; }
+              int u = t; while (u < secPerBase && fromChild[s0 + u]) u++;
+              b.Fs.Position = boff + (long)t * sec; b.Fs.Write(cdata, (s0 + t) * sec, (u - t) * sec);
+              t = u;
+            }
+            inPlace++;
+          } else {
+            long slot;
+            if (poolIdx < pool.Count) slot = pool[(int)poolIdx++];
+            else { slot = (b.Fs.Length + (1 << 20) - 1) >> 20; eofAppends++; }
+            b.Fs.Position = slot << 20; b.Fs.Write(comp, 0, comp.Length); b.Fs.Flush(true);
+            ulong ne = ((ulong)slot << 20) | 6UL;
+            b.Bat[b.Idx(bv)] = ne;
+            b.Fs.Position = b.BatOffset + b.Idx(bv) * 8; b.Fs.Write(BitConverter.GetBytes(ne), 0, 8); b.Fs.Flush(true);
+            newBlocks++;
+          }
+        }
+      }
+      if (exec) {
+        b.Fs.Flush(true);
+        foreach (var op in unmapOps) {
+          long i = b.Idx(op[0]); ulong ne = (ulong)op[1];
+          if (b.Bat[i] == ne) continue;
+          b.Bat[i] = ne; b.Fs.Position = b.BatOffset + i * 8; b.Fs.Write(BitConverter.GetBytes(ne), 0, 8);
+        }
+        b.Fs.Flush(true);
+      }
+      if (mode == "verify") {
+        long badUnmap = 0;
+        foreach (var op in unmapOps) if (b.Bat[b.Idx(op[0])] != (ulong)op[1]) badUnmap++;
+        L(string.Format("verify: matched={0} mismatches={1} unmap-entries-not-applied={2}", verified, mismatches, badUnmap));
+        if (badUnmap > 0) mismatches += badUnmap;
+      }
+      if (hw != null) hw.Close();
+      L(string.Format("child blocks: full={0} partial={1} zero/unmapped={2}", nFull, nPartial, nUnmap));
+      L(string.Format("base blocks: in-place={0} new={1} (pool slots available {2}, eof appends {3}); unmap ops={4}; child bytes applied={5:N0}", inPlace, newBlocks, pool.Count, eofAppends, unmapOps.Count, bytesFromChild));
+      return (int)mismatches;
+    } finally { b.Close(); c.Close(); }
+  }
+}

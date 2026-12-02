@@ -1,0 +1,21 @@
+"""Native Windows handles that keep WSL and maintenance programs off a staged image."""
+import ctypes
+from ctypes import wintypes
+import msvcrt
+import os
+import time
+
+kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+kernel.CreateFileW.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
+kernel.CreateFileW.restype=wintypes.HANDLE
+
+def exclusive_file(path,writable=False,timeout=0):
+    until=time.monotonic()+timeout
+    while True:
+        handle=kernel.CreateFileW(str(path),0xc0000000 if writable else 0x80000000,0,None,3,0x80,None)
+        if handle!=wintypes.HANDLE(-1).value:
+            access=os.O_RDWR if writable else os.O_RDONLY
+            return os.fdopen(msvcrt.open_osfhandle(handle,access|os.O_BINARY),"r+b" if writable else "rb",buffering=0)
+        err=ctypes.get_last_error()
+        if err not in (32,33) or time.monotonic()>=until:raise ctypes.WinError(err)
+        time.sleep(.25)

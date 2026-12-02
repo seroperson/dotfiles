@@ -1,0 +1,10 @@
+#!/bin/sh
+# Inside archlinux, as root: quiesce writers before the offline work.
+echo "CI job processes: $(pgrep -fc 'gitlab-runner.*(run-single|build)' || true)"
+echo "containers: $(docker ps -q 2>/dev/null | wc -l)"
+systemctl stop gitlab-runner docker.socket docker 2>&1
+systemctl --user -M seroperson@ disable --now disk-guard 2>/dev/null
+rm -f /home/seroperson/.cache/disk-guard/ballast
+sync
+echo "synced; runner $(systemctl is-active gitlab-runner) docker $(systemctl is-active docker) disk-guard $(systemctl --user -M seroperson@ is-active disk-guard 2>/dev/null)"
+test -e /home/seroperson/.cache/disk-guard/ballast && echo "ballast present" || echo "ballast absent"

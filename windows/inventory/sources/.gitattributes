@@ -1,2 +1,3 @@
 # Host hashes cover the original bytes, including mixed line endings
 * -text whitespace=cr-at-eol,-blank-at-eof
+*.source whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol

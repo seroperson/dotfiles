@@ -1,0 +1,107 @@
+# Usage as Administrator: powershell -ExecutionPolicy Bypass -File switch-boot.ps1, then again after the restart
+#Requires -RunAsAdministrator
+$ErrorActionPreference = 'Stop'
+
+$espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+$stateName = 'switch-boot.json'
+
+function Get-InternalDisk {
+    Get-Disk | Where-Object BusType -NotIn 'USB', 'File Backed Virtual', 'Virtual'
+}
+
+function Get-FreeLetter {
+    $used = @(Get-Volume | ForEach-Object { "$($_.DriveLetter)" }) + @(Get-PSDrive -PSProvider FileSystem | ForEach-Object Name)
+    [char[]]'STUVWXYZ' | Where-Object { "$_" -notin $used } | Select-Object -First 1
+}
+
+# bcdedit labels are localized, so entries are matched only by their GUID and device line
+function Find-FirmwareEntry([string] $enumOutput, [string] $letter) {
+    foreach ($block in ($enumOutput -split '\n\s*\n')) {
+        if ($block -match "(?m)^device\s+partition=${letter}:\s*$") {
+            return [regex]::Match($block, '\{[0-9a-fA-F-]{36}\}').Value
+        }
+    }
+}
+
+function Assert-Native([string] $what) {
+    if ($LASTEXITCODE) { throw "$what failed (exit code $LASTEXITCODE)" }
+}
+
+$cDisk = Get-Disk -Number (Get-Partition -DriveLetter C).DiskNumber
+$state = if (Test-Path "C:\$stateName") { Get-Content "C:\$stateName" -Raw | ConvertFrom-Json }
+
+if ($state -and $state.NewGuid -eq $cDisk.Guid) {
+    $systemDisk = Get-Disk | Where-Object IsSystem
+    Write-Host "Windows runs from disk $($cDisk.Number) ($($cDisk.FriendlyName)), started from disk $($systemDisk.Number) ($($systemDisk.FriendlyName))"
+    if ($systemDisk.Number -ne $cDisk.Number) { throw 'The laptop started the boot partition of another disk, nothing was changed' }
+
+    bcdboot C:\Windows /f UEFI
+    Assert-Native 'bcdboot'
+    if ($state.CreatedEntry) { bcdedit /delete $state.CreatedEntry | Out-Null }
+    reagentc /enable
+    if ($LASTEXITCODE) { Write-Warning 'reagentc /enable failed, Windows recovery tools are off (see reagentc /info)' }
+    Remove-Item "C:\$stateName"
+
+    Write-Host "`nDone, the laptop now starts from $($cDisk.FriendlyName) by default. After a few days of normal use, wipe the old disk:"
+    Get-InternalDisk | Where-Object Number -ne $cDisk.Number |
+        ForEach-Object { Write-Host "  Clear-Disk -Number $($_.Number) -RemoveData -RemoveOEM    # $($_.FriendlyName)" }
+    return
+}
+
+if ($env:firmware_type -ne 'UEFI') { throw 'Windows was not started in UEFI mode' }
+$others = @(Get-InternalDisk | Where-Object Number -ne $cDisk.Number)
+if ($others.Count -ne 1) { throw "Expected exactly one other internal disk, found $($others.Count)" }
+$new = $others[0]
+
+$newParts = @(Get-Partition -DiskNumber $new.Number)
+$esp = @($newParts | Where-Object GptType -eq $espType)
+if ($esp.Count -ne 1) { throw 'The new disk has no single EFI System partition' }
+$win = $null
+foreach ($p in ($newParts | Where-Object Type -eq 'Basic')) {
+    if ([int]$p.DriveLetter -eq 0) {
+        $p | Add-PartitionAccessPath -AssignDriveLetter
+        $p = Get-Partition -DiskNumber $new.Number -PartitionNumber $p.PartitionNumber
+    }
+    if (Test-Path "$($p.DriveLetter):\Windows\System32\winload.efi") { $win = "$($p.DriveLetter):" }
+}
+if (-not $win) { throw 'No Windows found on the new disk' }
+
+if (Test-Path "$win\$stateName") {
+    if ((Get-Item "$win\$stateName").LastWriteTime -gt (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) {
+        Write-Host 'Already prepared, restart the computer'
+        return
+    }
+    Write-Warning 'The previous test start from the new disk did not happen, the firmware ignored it; trying again'
+}
+
+Write-Host "Running from: disk $($cDisk.Number)  $($cDisk.FriendlyName)"
+Write-Host "Switching to: disk $($new.Number)  $($new.FriendlyName), Windows on $win"
+if ((Read-Host 'Continue? (y/n)') -ne 'y') { throw 'Aborted' }
+
+$s = Get-FreeLetter
+"select disk $($new.Number)", "select partition $($esp[0].PartitionNumber)", "assign letter=$s" | diskpart | Out-Null
+try {
+    if (-not (Test-Path "${s}:\EFI\Microsoft\Boot\BCD")) { throw 'The new disk has no Windows boot configuration' }
+    $entry = Find-FirmwareEntry ((bcdedit /enum firmware) -join "`n") $s
+    $created = $null
+    if (-not $entry) {
+        $entry = [regex]::Match(((bcdedit /copy '{bootmgr}' /d 'Windows (new disk)') -join ' '), '\{[0-9a-fA-F-]{36}\}').Value
+        if (-not $entry) { throw 'Could not create a firmware boot entry for the new disk' }
+        $created = $entry
+        bcdedit /set $entry device "partition=${s}:"
+        Assert-Native 'bcdedit /set device'
+    }
+    Write-Host "Firmware entry for the new disk: $entry"
+    bcdedit /set '{fwbootmgr}' bootsequence $entry
+    Assert-Native 'bcdedit /set bootsequence'
+} finally {
+    mountvol "${s}:" /d
+}
+
+@{ NewGuid = $new.Guid; CreatedEntry = $created } | ConvertTo-Json | Set-Content "$win\$stateName"
+Copy-Item $PSCommandPath "$win\switch-boot.ps1" -Force
+
+Write-Host "`nThe next start (only that one) uses the new disk; if it fails, the one after falls back to the old disk"
+Write-Host 'After the restart, run as Administrator:'
+Write-Host '  powershell -ExecutionPolicy Bypass -File C:\switch-boot.ps1'
+if ((Read-Host 'Restart now? (y/n)') -eq 'y') { Restart-Computer }

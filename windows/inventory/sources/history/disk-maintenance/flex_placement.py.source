@@ -1,0 +1,126 @@
+from mapped_gaps import *
+from flex_zones import flexible_zones
+from contextlib import contextmanager
+import heapq
+@contextmanager
+def locked(path):
+ h=open_handle(path,0x80000000,1,0x20000000)
+ try:yield h
+ finally:k.CloseHandle(h)
+def read_range(h,offset,length):
+ with mmap.mmap(-1,length) as mem:
+  if not k.SetFilePointerEx(h,c.c_longlong(offset),None,0):raise c.WinError(c.get_last_error())
+  got=c.c_uint32()
+  if not k.ReadFile(h,c.c_void_p(c.addressof(c.c_char.from_buffer(mem))),length,c.byref(got),None):raise c.WinError(c.get_last_error())
+  assert got.value==length
+  return mem[:]
+def relocate(vol,h,v,d,n):
+ assert v%16==d%16==n%16==0 and 0<n<=Z
+ data=read_range(h,v*K,n*K)
+ move(vol,h,v,d,n)
+ if read_range(h,v*K,n*K)!=data:
+  (root/('retained-range-%d.bin'%v)).write_bytes(data)
+  raise RuntimeError('readback mismatch')
+def untouched_free(free,targets):
+ starts=sorted(targets)
+ for a,b in free:
+  i=max(0,bisect_right(starts,a)-1)
+  while i<len(starts) and starts[i]<b:
+   t=starts[i];i+=1
+   if t+Z<=a:continue
+   if t>a:yield a,t
+   a=max(a,t+Z)
+  if a<b:yield a,b
+def run(vol,path,limit,forced=None):
+ with locked(path) as h,path.open('rb') as f:
+  before=list(extents(f));count=len(before);holes=[(a,b) for a,b,l in before if l<0]
+  bits,total=bitmap(vol);free=list(free_runs(bits,total))
+  choices=sorted(flexible_zones(before,bits,total,free,forced),key=lambda x:(x[0]+0.5*x[1]+x[2]/512,x[1],x[3]))
+  if forced is not None:choices=[x for x in choices if x[3]==forced]
+  choices=choices[:max(limit,512)]
+  bins=defaultdict(list)
+  def add(a,b):
+   if b>a:bins[min(Z,(b-a))].append((a,b))
+  for a,b in untouched_free(free,[x[3] for x in choices]):add(a,b)
+  candidates=ranges(before)
+  packed=attr() if forced is None else 0
+  taken=set();done=0;submoves=0;attempts=0;idx=0
+  for splits,nb,length,d,blockers in choices:
+   slots={v//Z for a,b in blockers for v in (a,b-1)}
+   if slots&taken:continue
+   while idx<len(candidates) and candidates[idx][1]//Z in taken:idx+=1
+   if idx>=len(candidates):break
+   n,v=candidates[idx]
+   if n <= splits+2 or v//Z in slots:continue
+   if (v+Z)*K>os.fstat(f.fileno()).st_size:continue
+   assigned=[]
+   for a,b in blockers:
+    key=next((j for j in range(b-a,Z+1,16) if bins[j]),None)
+    if key is None:break
+    left,right=bins[key].pop();add(left+b-a,right)
+    assigned.append((a,left,b-a))
+   if len(assigned)!=len(blockers):
+    for _,left,length in assigned:add(left,left+length)
+    continue
+   # Disjoint virtual windows prevent relocating a previously moved source from a stale snapshot.
+   taken.update(slots);taken.add(v//Z);idx+=1
+   for a,left,length in assigned:
+    relocate(vol,h,a,left,length);submoves+=1
+   relocate(vol,h,v,d,Z);done+=1
+   if done>=limit:break
+   if forced is None and done%24==0 and attr()>=min(245000,packed+11500):break
+  after=list(extents(f))
+  if holes!=[(a,b) for a,b,l in after if l<0]:
+   # NTFS may split an existing hole at a metadata boundary; check the union.
+   def union(r):
+    out=[]
+    for a,b in r:
+     if out and out[-1][1]==a:out[-1]=(out[-1][0],b)
+     else:out.append((a,b))
+    return out
+   assert union(holes)==union([(a,b) for a,b,l in after if l<0])
+  if done==0 or len(after)>=count:raise RuntimeError('no demonstrated progress: %s/%s/%s'%(done,count,len(after)))
+  return count-len(after),done,submoves
+def fixture(vol):
+ t=Path(r'D:\WSL\defrag-test')/('placement-'+uuid.uuid4().hex+'.tmp')
+ try:
+  with t.open('xb') as f:
+   control(c.c_void_p(msvcrt.get_osfhandle(f.fileno())),0x900c4,None)
+   f.write(os.urandom(4*size));f.seek(5*size);f.write(os.urandom(size));f.flush();os.fsync(f.fileno())
+  expected=hashlib.sha256(t.read_bytes()).digest()
+  bits,total=bitmap(vol)
+  possible=[(a,b) for a,b in free_runs(bits,total) if (a+Z-1)//Z*Z+Z<=b]
+  a,b=max(possible,key=lambda ab:ab[1]-ab[0]);zone=(a+Z-1)//Z*Z
+  scratch=[a for a,b in free_runs(bits,total) if b-a>=16 and (b<=zone or a>=zone+Z)]
+  with locked(t) as h:
+   for j in range(8):relocate(vol,h,j*16,scratch[j],16)
+   relocate(vol,h,2*Z,zone+16,16)
+  result=run(vol,t,1,forced=zone)
+  assert result[2]>=1 and expected==hashlib.sha256(t.read_bytes()).digest()
+  print('fixture verified',result,flush=True)
+ finally:t.unlink(missing_ok=True)
+def pack():
+ for attempt in range(8):
+  result=subprocess.run(['fsutil','file','optimizeMetadata',str(p)],capture_output=True)
+  if result.returncode==0:return attr()
+  if b'809' not in result.stdout+result.stderr:raise RuntimeError(result.stdout+result.stderr)
+  time.sleep(2)
+ raise RuntimeError('optimizer busy')
+if __name__=='__main__':
+ vol=open_handle(r'\\.\D:',0x80000000,3,0)
+ try:
+  fixture(vol)
+  if sys.argv[1:]==['--apply']:
+   stopped();last=pack()
+   for i in range(500):
+    if last<=163000:break
+    stopped()
+    if shutil.disk_usage('D:/').free < 10*(1<<30):raise RuntimeError('D free space fell')
+    removed,count,moved=run(vol,p,16 if i==0 else 768)
+    current=pack()
+    print(i,'extents removed',removed,'MiB consolidated',count,'supporting moves',moved,'packed',last,'->',current,flush=True)
+    if current>last:raise RuntimeError('packed metadata grew')
+    last=current
+ finally:k.CloseHandle(vol)
+
+

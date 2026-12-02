@@ -1,0 +1,83 @@
+"""Read an interrupted migration in logical disk order before the first guest write."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import os
+import random
+from storage_slots import SlotMap, UNIT
+from vhdx_readonly import inspect, readat
+from windows_storage_handles import exclusive_file
+
+class RecoveryReader:
+    def __init__(self, directory, original):
+        meta=directory/"recovery"
+        settings=json.loads((meta/"store.json").read_bytes())
+        if (directory/"ready.json").exists():
+            raise RuntimeError("Use the enrolled store for current data. These checksums cover the offline migration only.")
+        if (directory/"migration-id").read_text()!=settings["identity"]:
+            raise IOError("store identity mismatch")
+        self.table=SlotMap.load(meta/"slots.bin",settings["geometry_hash"],settings["capacity"])
+        self.checksums=(meta/"source-blocks.bin").read_bytes()
+        if len(self.checksums)!=32*len(self.table.entries) or hashlib.sha256(self.checksums).hexdigest()!=(meta/"source-blocks.sha256").read_text().strip():
+            raise IOError("bad reference digest table")
+        source=json.loads((meta/"source.json").read_bytes())
+        disk=inspect(original)
+        info=os.fstat(original.fileno())
+        if (disk.layout_hash,info.st_dev,info.st_ino,info.st_size)!=(source["layout_hash"],source["device"],source["file_id"],source["length"]):
+            raise IOError("original disk identity mismatch")
+        self.original=original
+        self.offsets=disk.slots
+        self.directory=directory
+        self.counts=Counter()
+
+    def unit(self,index):
+        group,slot=divmod(self.table.entries[index],8)
+        path=self.directory/f"{group//256:03x}"/f"{group%256:02x}.bin"
+        digest=self.checksums[32*index:32*(index+1)]
+        try:
+            member=path.open("rb")
+        except FileNotFoundError:
+            member=None
+        if member:
+            with member:
+                if os.fstat(member.fileno()).st_size!=8*UNIT:raise IOError("wrong member size")
+                data=readat(member,slot*UNIT,UNIT)
+            if hashlib.sha256(data).digest()==digest:
+                self.counts["published"]+=1
+                return data
+            raise IOError("published copy differs from reference at logical MiB "+str(index))
+        offset=self.offsets[index]
+        data=readat(self.original,offset,UNIT) if offset else bytes(UNIT)
+        if hashlib.sha256(data).digest()!=digest:raise IOError("no verified source at logical MiB "+str(index))
+        self.counts["original" if offset else "unallocated"]+=1
+        return data
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory",type=Path,required=True)
+    parser.add_argument("--original",type=Path,required=True)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--verify-pilot",action="store_true")
+    modes.add_argument("--extract",type=int,metavar="LOGICAL_MIB")
+    parser.add_argument("--output",type=Path)
+    args=parser.parse_args()
+    if (args.extract is None)!=(args.output is None):parser.error("--extract needs --output")
+    with exclusive_file(args.original) as original:
+        reader=RecoveryReader(args.directory,original)
+        if args.verify_pilot:
+            groups={int(p.parent.name,16)*256+int(p.stem,16) for p in args.directory.glob("[0-9a-f][0-9a-f][0-9a-f]/*.bin")}
+            if len(groups)!=48:raise IOError("expected all 48 pilot members")
+            sample={i for i,slot in enumerate(reader.table.entries) if slot//8 in groups}
+            sample.update(random.Random(442).sample(range(len(reader.table.entries)),256))
+            for index in sorted(sample):reader.unit(index)
+            if set(reader.counts)!={"published","original","unallocated"}:raise IOError("incomplete path coverage")
+            print(dict(reader.counts))
+        else:
+            if not 0<=args.extract<len(reader.table.entries):raise ValueError("logical MiB outside disk")
+            data=reader.unit(args.extract)
+            with args.output.open("xb") as out:out.write(data);out.flush();os.fsync(out.fileno())
+            print("SHA-256",hashlib.sha256(data).hexdigest())
+
+if __name__=="__main__":main()

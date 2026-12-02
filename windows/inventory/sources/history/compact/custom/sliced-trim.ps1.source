@@ -1,0 +1,18 @@
+param([int]$SliceGB = 32, [int]$FsGB = 1024, [int]$StartGB = 0, [int64]$StopAt = 215000)
+$log = 'D:\WSL\compact\compact-wsl.log'
+$env:WSL_UTF8 = 1
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+function W([string]$s) { $l = '{0:yyyy-MM-dd HH:mm:ss}  compact: {1}' -f (Get-Date), $s; $l; Add-Content -Path $log -Value $l -Encoding UTF8 }
+function Attr { [int64]([regex]::Match(((fsutil file queryOptimizeMetadata D:\WSL\archlinux\ext4.vhdx) -join "`n"), ':\s*(\d+)\s*\(0x').Groups[1].Value) }
+$h = 'sh', '/mnt/d/WSL/compact/custom/helper-steps.sh', '584e7561-1c94-46e0-83aa-0f371edb2b90', '/mnt/d/WSL/compact/compact-wsl.log'
+wsl.exe -d disk-helper -u root --exec @h mount | Out-Null
+if ($LASTEXITCODE -ne 0) { W 'STOP: mount failed'; exit 1 }
+W ("trim start: attribute list {0:N0} B, D: free {1:N1} GiB" -f (Attr), ((Get-PSDrive D).Free / 1GB))
+for ($o = $StartGB; $o -lt $FsGB; $o += $SliceGB) {
+  wsl.exe -d disk-helper -u root --exec @h trim $o $SliceGB | Out-Null
+  if ($LASTEXITCODE -ne 0) { W "STOP: fstrim slice at ${o}G failed"; exit 1 }
+  $a = Attr
+  W ("after slice {0}G: attribute list {1:N0} B ({2:N0}%), D: free {3:N1} GiB" -f $o, $a, (100 * $a / 262144), ((Get-PSDrive D).Free / 1GB))
+  if ($a -ge $StopAt) { W ("PAUSE: attribute list {0:N0} B, compact metadata then resume with -StartGB {1}" -f $a, ($o + $SliceGB)); exit 5 }
+}
+W 'trim done'

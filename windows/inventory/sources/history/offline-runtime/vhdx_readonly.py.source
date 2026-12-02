@@ -1,0 +1,87 @@
+"""Read-only layout validator for the standalone dynamic Arch image and fixtures."""
+from array import array
+from collections import Counter
+from dataclasses import dataclass
+import hashlib,os,struct
+from uuid import UUID
+
+M=1<<20
+BAT="2dc27766-f623-4200-9d64-115e9bfd4a08"
+META="8b7ca206-4790-4b9a-b8fe-575f050f886e"
+PARAMS="caa16737-fa36-4d43-b3b6-33f0aa44e76b"
+CAPACITY="2fa54224-cd1b-4876-b211-5dbed83bf4b8"
+SECTOR="8141bf1d-a96f-4709-ba47-f233a8faab5f"
+def require(ok,reason):
+    if not ok:raise ValueError(reason)
+def readat(f,off,size):
+    f.seek(off);data=f.read(size)
+    require(len(data)==size,"short read")
+    return data
+def checked_record(data,sig):
+    require(data[:4]==sig,"invalid "+repr(sig))
+    expected=struct.unpack_from("<I",data,4)[0]
+    crc=0xffffffff
+    for x in data[:4]+bytes(4)+data[8:]:
+        crc^=x
+        for _ in range(8):crc=(crc>>1)^(0x82f63b78 if crc&1 else 0)
+    require((crc^0xffffffff)==expected,"CRC32C failed for "+repr(sig))
+@dataclass
+class Disk:
+    capacity:int
+    slots:array
+    layout_hash:str
+    state_counts:Counter
+def inspect(f):
+    length=os.fstat(f.fileno()).st_size
+    require(readat(f,0,8)==b"vhdxfile","missing identifier")
+    hdr=[readat(f,off,4096) for off in (65536,131072)]
+    for h in hdr:checked_record(h,b"head")
+    active=max(hdr,key=lambda h:struct.unpack_from("<Q",h,8)[0])
+    require(hdr[0][8:16]!=hdr[1][8:16] or hdr[0]==hdr[1],"ambiguous headers")
+    require(active[48:64]==bytes(16) and struct.unpack_from("<HH",active,64)==(0,1),"nonempty log or unknown version")
+    protected=[(0,M)]
+    for h in hdr:
+        n,pos=struct.unpack_from("<IQ",h,68)
+        require(pos>=M and n>=M and not (pos%M or n%M) and pos+n<=length,"log location")
+        if (pos,pos+n) not in protected:protected.append((pos,pos+n))
+    regions=readat(f,192<<10,65536)
+    require(regions==readat(f,256<<10,65536),"region copies differ")
+    checked_record(regions,b"regi")
+    count=struct.unpack_from("<I",regions,8)[0];require(count<=2047,"region count")
+    entries={}
+    for i in range(count):
+        guid,pos,n,mandatory=struct.unpack_from("<16sQII",regions,16+32*i)
+        ident=str(UUID(bytes_le=guid))
+        require(ident not in entries and (not mandatory or ident in (BAT,META)),"unknown or duplicate region")
+        require(pos>=M and n>=M and not (pos%M or n%M) and pos+n<=length,"region bounds")
+        entries[ident]=(pos,n);protected.append((pos,pos+n))
+    reserved=sorted(protected)
+    require(all(b<=c for (_,b),(c,_) in zip(reserved,reserved[1:])),"overlapping structures")
+    meta=readat(f,*entries[META]);require(meta[:8]==b"metadata","metadata signature")
+    items={}
+    for i in range(struct.unpack_from("<H",meta,10)[0]):
+        guid,off,n,flags=struct.unpack_from("<16sIII",meta,32+32*i)
+        ident=str(UUID(bytes_le=guid))
+        require(ident not in items and off>=65536 and off+n<=len(meta),"metadata bounds")
+        items[ident]=meta[off:off+n]
+    require(struct.unpack("<II",items[PARAMS])==(M,0),"requires standalone 1 MiB dynamic VHDX")
+    sector=struct.unpack("<I",items[SECTOR])[0]
+    require(sector in (512,4096),"sector size")
+    disk=struct.unpack("<Q",items[CAPACITY])[0];require(disk>0 and disk%M==0,"capacity")
+    raw=readat(f,*entries[BAT]);bat=memoryview(raw).cast("Q");ratio=(1<<23)*sector//M
+    slots=array("Q");used=set();counts=Counter()
+    for i in range(disk//M):
+        v=bat[i+i//ratio];state=v&7;pos=v&~(M-1)
+        require(v&(M-8)==0 and state in (0,2,3,6),"unsupported payload state")
+        if pos:
+            require(pos>=M and pos+M<=length and all(not (a<pos+M and pos<b) for a,b in reserved),"payload overlaps protected region")
+            require(pos not in used,"shared payload");used.add(pos)
+        require(state!=6 or pos!=0,"missing payload")
+        slots.append(pos if state==6 else 0);counts[state]+=1
+    for i in range(ratio,len(bat),ratio+1):require(bat[i]==0,"unexpected standalone sector bitmap")
+    return Disk(disk,slots,hashlib.sha256(b"".join(hdr)+regions+meta+raw).hexdigest(),counts)
+if __name__=="__main__":
+    from ntfs_layout import p
+    with p.open("rb") as f:
+        spec=inspect(f)
+        print("validated",spec.capacity,"bytes;",dict(spec.state_counts),"layout SHA-256",spec.layout_hash)

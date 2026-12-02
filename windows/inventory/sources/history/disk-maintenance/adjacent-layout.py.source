@@ -1,0 +1,94 @@
+from importlib import import_module
+from bisect import bisect_right,bisect_left
+import os, sys, uuid, hashlib, ctypes, msvcrt, shutil
+from pathlib import Path
+base=import_module('direct-layout')
+from flex_placement import locked, extents, bitmap, open_handle, k, stopped, attr, pack, p, K, control
+
+def pass_once(vol,path,real,limit):
+    with locked(path) as h,path.open('rb') as f:
+        runs=list(extents(f))
+        virtual=[a for a,b,l in runs]
+        bits,total=bitmap(vol)
+        gaps=list(base.gaps(bits,total))
+        lefts=[a for a,b in gaps]; rights=[b for a,b in gaps]
+        choices=[]
+        for i,(a,b,l) in enumerate(runs):
+            if l<0:continue
+            # Extend the current run to the left or right into adjacent free space.
+            # The other end must absorb at least one complete neighboring run.
+            for forward in (True,False):
+                v=b if forward else a
+                if v%16:continue
+                dest=l+b-a if forward else l
+                j=bisect_left(lefts if forward else rights,dest)
+                if j>=len(gaps):continue
+                lo,hi=gaps[j]
+                if (lo if forward else hi)!=dest:continue
+                length=min(256,(hi-lo)//16*16)
+                if not length:continue
+                n=0;gain=0;best=None;step=1 if forward else -1
+                index=i+step
+                while 0<=index<len(runs):
+                    u,w,physical=runs[index]
+                    if physical<0:break
+                    n+=w-u
+                    if n>length:break
+                    gain+=1
+                    rounded=(n+15)//16*16
+                    if rounded<=length and (rounded==n or
+                            (0<=index+step<len(runs) and runs[index+step][2]>=0
+                             and runs[index+step][1]-runs[index+step][0]>=rounded-n)):
+                        best=(gain,rounded)
+                    index+=step
+                if best:
+                    gain,n=best
+                    choices.append((gain/n,gain,v if forward else v-n,dest if forward else dest-n,n,
+                                    (v-1 if forward else v)//16,j))
+        initial=attr() if real else 0
+        used=set();destinations=set();count=0
+        for _,gain,v,dest,n,anchor,gap in sorted(choices,reverse=True):
+            units=range(v//16,(v+n)//16)
+            if gap in destinations or anchor in used or any(u in used for u in units):continue
+            base.relocate(vol,h,v,dest,n)
+            used.update(units);used.add(anchor);destinations.add(gap)
+            count+=1
+            if count>=limit or (real and count%32==0 and attr()>=min(211000,initial+8000)):break
+        after=list(extents(f))
+        assert base.holes(runs)==base.holes(after)
+        delta=len(runs)-len(after)
+        if count and delta<=0:raise RuntimeError('no extent reduction')
+        return count,delta
+
+def fixture():
+    path=Path(os.environ['TEMP'])/('adjacent-'+uuid.uuid4().hex+'.tmp')
+    vol=open_handle(r'\\.\C:',0x80000000,3,0)
+    try:
+        with path.open('xb') as f:
+            control(ctypes.c_void_p(msvcrt.get_osfhandle(f.fileno())),0x900c4,None)
+            f.write(os.urandom(1<<20));f.seek(2<<20);f.write(os.urandom(1<<20))
+        digest=hashlib.sha256(path.read_bytes()).digest()
+        bits,total=bitmap(vol);g=next(a for a,b in base.gaps(bits,total) if b-a>1024)
+        with locked(path) as h:
+            for i in range(8):base.relocate(vol,h,i*16,g+i*64,16)
+        n,saved=pass_once(vol,path,False,16)
+        assert n and saved and digest==hashlib.sha256(path.read_bytes()).digest()
+        print('adjacent sparse fixture verified',n,saved,flush=True)
+    finally:k.CloseHandle(vol);path.unlink(missing_ok=True)
+
+if __name__=='__main__':
+    fixture()
+    if '--apply' in sys.argv:
+        stopped();vol=open_handle(r'\\.\D:',0x80000000,3,0)
+        try:
+            prev=pack()
+            for i in range(500):
+                if prev<=163500:break
+                stopped()
+                assert shutil.disk_usage('D:/').free>10*(1<<30)
+                n,saved=pass_once(vol,p,True,1200)
+                now=pack()
+                print(i,'moved',n,'saved',saved,'metadata',prev,'->',now,flush=True)
+                if not n or now>prev:break
+                prev=now
+        finally:k.CloseHandle(vol)

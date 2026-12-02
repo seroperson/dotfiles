@@ -17,6 +17,29 @@ class InventoryCheckTest(unittest.TestCase):
         actual = {p.relative_to(REPO).as_posix() for p in (HERE / 'sources').rglob('*') if p.is_file() and p.name != '.gitattributes'}
         self.assertEqual(mapped, actual)
 
+    def test_history_git_modes(self):
+        records = subprocess.check_output(['git', 'ls-files', '--stage', '-z', '--', 'windows/inventory/sources/history'], cwd=REPO).split(b'\0')
+        tracked = [record for record in records if record]
+        self.assertTrue(tracked)
+        for record in tracked:
+            metadata, name = record.split(b'\t', 1)
+            self.assertEqual(metadata.split()[0], b'100644', name)
+            self.assertTrue(name.endswith(b'.source'), name)
+
+    def test_history_rejects_a_runnable_filename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inventory = Path(tmp) / 'windows/inventory'
+            inventory.mkdir(parents=True)
+            checker = inventory / 'check.py'
+            checker.write_bytes((HERE / 'check.py').read_bytes())
+            (inventory / 'files.tsv').write_text(
+                'role\twindows_path\trepo_path\tbytes\tsha256\n'
+                + 'lab\tC:\\fixture.ps1\twindows/inventory/sources/history/fixture.ps1\t1\t'
+                + hashlib.sha256(b'X').hexdigest() + '\n', encoding='utf-8')
+            result = subprocess.run([sys.executable, '-I', '-B', str(checker), '--repo-only'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('historical reference must end in .source', result.stderr)
+
     def test_repo_only_exits_nonzero_on_drift(self):
         with tempfile.TemporaryDirectory() as tmp:
             inventory = Path(tmp) / 'windows/inventory'

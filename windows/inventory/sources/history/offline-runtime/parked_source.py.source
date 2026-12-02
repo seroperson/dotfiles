@@ -1,0 +1,46 @@
+"""Park and restore an offline image without allowing WSL to open a partial transfer."""
+import hashlib
+import os
+from pathlib import Path
+from rolling_members import publish
+from windows_storage_handles import exclusive_file
+
+def file_identity(path):
+    info=path.stat()
+    return info.st_dev,info.st_ino,info.st_size
+
+class ParkedSource:
+    def __init__(self,registered,parked,identity,receipt):
+        if registered.drive!=parked.drive or registered==parked:raise ValueError("paths must differ on the same volume")
+        self.registered=registered
+        self.parked=parked
+        self.identity=tuple(identity)
+        self.marker=("Offline Arch disk transfer in progress. Storage identity "+receipt+"\r\n").encode("ascii")
+
+    def is_marker(self):
+        return self.registered.exists() and self.registered.stat().st_size==len(self.marker) and self.registered.read_bytes()==self.marker
+
+    def park(self):
+        if not self.parked.exists():
+            if file_identity(self.registered)!=self.identity:raise IOError("unexpected registered disk")
+            with exclusive_file(self.registered):pass
+            publish(self.registered,self.parked)
+        if file_identity(self.parked)!=self.identity:raise IOError("unexpected parked source")
+        if not self.registered.exists():
+            tmp=self.parked.with_suffix(".park-marker")
+            with tmp.open("wb") as f:f.write(self.marker);f.flush();os.fsync(f.fileno())
+            publish(tmp,self.registered)
+        if not self.is_marker():raise IOError("registered path has been replaced")
+        with exclusive_file(self.parked):pass
+
+    def restore_verified(self):
+        # Caller must verify the complete reconstruction before using this primitive.
+        if not self.parked.exists():
+            if file_identity(self.registered)!=self.identity:raise IOError("source missing")
+            return
+        if file_identity(self.parked)!=self.identity:raise IOError("unexpected parked source")
+        if self.registered.exists():
+            if not self.is_marker():raise IOError("unrecognized registered file")
+            self.registered.unlink()
+        publish(self.parked,self.registered)
+        if file_identity(self.registered)!=self.identity:raise IOError("failed source restore")

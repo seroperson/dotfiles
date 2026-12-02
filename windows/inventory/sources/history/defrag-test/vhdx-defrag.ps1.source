@@ -1,0 +1,354 @@
+# Defragments the allocated stretches of a sparse file online through the NTFS move API, never filling its holes
+# Phase 1 proves it on the throwaway a.bin while another handle writes to it; phase 2 runs on the WSL vhdx only if phase 1 passed
+# Run elevated: powershell -ExecutionPolicy Bypass -File D:\WSL\defrag-test\vhdx-defrag.ps1
+# Stop at any time: create D:\WSL\defrag-test\STOP (every move is atomic, so stopping mid-run is safe)
+param(
+  [string]$Vhdx = 'D:\WSL\archlinux\ext4.vhdx',
+  [switch]$TestOnly,
+  [switch]$Inspect,
+  [int]$CompactAt = 215000,
+  [int]$HardStop = 228000,
+  [int]$MovesPerBatch = 300,
+  [int]$MinFreeGB = 40,
+  [int]$MaxMinutes = 25
+)
+$started = Get-Date
+$ErrorActionPreference = 'Stop'
+$dir = 'D:\WSL\defrag-test'
+$test = Join-Path $dir 'a.bin'
+$stopFile = Join-Path $dir 'STOP'
+$logStream = [IO.File]::Open((Join-Path $dir 'vhdx-defrag.log'), 'Append', 'Write', 'ReadWrite')
+$log = New-Object IO.StreamWriter($logStream)
+$log.AutoFlush = $true
+function Say([string]$m) { $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $m; Write-Host $line; $log.WriteLine($line) }
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
+
+public static class Defrag
+{
+    const uint FSCTL_GET_VOLUME_BITMAP = 0x0009006F;
+    const uint FSCTL_GET_RETRIEVAL_POINTERS = 0x00090073;
+    const uint FSCTL_MOVE_FILE = 0x00090074;
+    const int ERROR_MORE_DATA = 234;
+    const int ERROR_HANDLE_EOF = 38;
+    const long Unit = 16;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int returned, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern uint GetCompressedFileSizeW(string path, out uint high);
+
+    public static SafeFileHandle OpenVolume(char letter)
+    {
+        var h = CreateFileW(@"\\.\" + letter + ":", 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return h;
+    }
+
+    // FILE_READ_ATTRIBUTES only, with every share mode, so the VM's own handle is never in conflict
+    public static SafeFileHandle OpenFile(string path)
+    {
+        var h = CreateFileW(path, 0x80 | 0x100000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return h;
+    }
+
+    public static long Allocated(string path)
+    {
+        uint high;
+        uint low = GetCompressedFileSizeW(path, out high);
+        return ((long)high << 32) | low;
+    }
+
+    // Each entry: vcn, clusters, lcn (-1 for a hole)
+    public static List<long[]> Extents(SafeFileHandle file)
+    {
+        var list = new List<long[]>();
+        var outBuf = new byte[4 << 20];
+        long start = 0;
+        while (true)
+        {
+            int ret;
+            bool ok = DeviceIoControl(file, FSCTL_GET_RETRIEVAL_POINTERS, BitConverter.GetBytes(start), 8, outBuf, outBuf.Length, out ret, IntPtr.Zero);
+            int err = ok ? 0 : Marshal.GetLastWin32Error();
+            if (!ok && err == ERROR_HANDLE_EOF) break;
+            if (!ok && err != ERROR_MORE_DATA) throw new Win32Exception(err);
+            int count = BitConverter.ToInt32(outBuf, 0);
+            long vcn = BitConverter.ToInt64(outBuf, 8);
+            for (int i = 0; i < count; i++)
+            {
+                long next = BitConverter.ToInt64(outBuf, 16 + i * 16);
+                list.Add(new long[] { vcn, next - vcn, BitConverter.ToInt64(outBuf, 24 + i * 16) });
+                vcn = next;
+            }
+            if (ok || count == 0) break;
+            start = vcn;
+        }
+        return list;
+    }
+
+    // Free cluster runs, each: lcn, clusters, from one bitmap snapshot
+    public static List<long[]> FreeRuns(SafeFileHandle volume)
+    {
+        var runs = new List<long[]>();
+        var outBuf = new byte[64 << 20];
+        long start = 0, runStart = -1, end = 0;
+        while (true)
+        {
+            int ret;
+            bool ok = DeviceIoControl(volume, FSCTL_GET_VOLUME_BITMAP, BitConverter.GetBytes(start), 8, outBuf, outBuf.Length, out ret, IntPtr.Zero);
+            int err = ok ? 0 : Marshal.GetLastWin32Error();
+            if (!ok && err != ERROR_MORE_DATA) throw new Win32Exception(err);
+            long first = BitConverter.ToInt64(outBuf, 0);
+            long bits = Math.Min(BitConverter.ToInt64(outBuf, 8), (long)(outBuf.Length - 16) * 8);
+            for (long i = 0; i < bits; i++)
+            {
+                bool used = (outBuf[16 + (i >> 3)] & (1 << (int)(i & 7))) != 0;
+                long lcn = first + i;
+                if (!used) { if (runStart < 0) runStart = lcn; }
+                else if (runStart >= 0) { runs.Add(new long[] { runStart, lcn - runStart }); runStart = -1; }
+            }
+            end = first + bits;
+            if (ok) break;
+            start = end;
+        }
+        if (runStart >= 0) runs.Add(new long[] { runStart, end - runStart });
+        return runs;
+    }
+
+    static int Move(SafeFileHandle volume, SafeFileHandle file, long vcn, long lcn, long clusters)
+    {
+        var buf = new byte[32];
+        BitConverter.GetBytes(file.DangerousGetHandle().ToInt64()).CopyTo(buf, 0);
+        BitConverter.GetBytes(vcn).CopyTo(buf, 8);
+        BitConverter.GetBytes(lcn).CopyTo(buf, 16);
+        BitConverter.GetBytes((int)clusters).CopyTo(buf, 24);
+        int ret;
+        return DeviceIoControl(volume, FSCTL_MOVE_FILE, buf, buf.Length, null, 0, out ret, IntPtr.Zero) ? 0 : Marshal.GetLastWin32Error();
+    }
+
+    // Moves up to maxMoves allocated stretches (data between two holes) that span several extents, each into one free gap,
+    // most fragments per cluster first; returns moves, clusters moved, fragments removed, failures, stretches with no gap big enough
+    public static long[] Pass(SafeFileHandle volume, SafeFileHandle file, int maxMoves)
+    {
+        var ext = Extents(file);
+        var stretches = new List<long[]>();
+        for (int i = 0; i < ext.Count;)
+        {
+            if (ext[i][2] < 0) { i++; continue; }
+            int j = i;
+            long clusters = 0;
+            while (j < ext.Count && ext[j][2] >= 0) { clusters += ext[j][1]; j++; }
+            if (j - i > 1 && ext[i][0] % Unit == 0 && clusters % Unit == 0 && clusters <= int.MaxValue)
+                stretches.Add(new long[] { ext[i][0], clusters, j - i });
+            i = j;
+        }
+        stretches.Sort((a, b) => ((double)b[2] / b[1]).CompareTo((double)a[2] / a[1]));
+
+        var free = FreeRuns(volume);
+        free.Sort((a, b) => a[1].CompareTo(b[1]));
+        var lengths = new List<long>();
+        foreach (var f in free) lengths.Add(f[1]);
+
+        long moves = 0, moved = 0, removed = 0, failures = 0, nofit = 0;
+        foreach (var s in stretches)
+        {
+            if (moves >= maxMoves) break;
+            // A stretch split at an attribute record boundary stays split after a move, so each is tried once
+            if (!tried.Add(s[0])) continue;
+            long need = s[1] + Unit;
+            int k = lengths.BinarySearch(need);
+            if (k < 0) k = ~k;
+            bool done = false;
+            for (int tries = 0; k < free.Count && tries < 3 && !done; tries++)
+            {
+                var run = free[k];
+                long dest = (run[0] + Unit - 1) / Unit * Unit;
+                int err = Move(volume, file, s[0], dest, s[1]);
+                free.RemoveAt(k);
+                lengths.RemoveAt(k);
+                if (err == 0)
+                {
+                    long restStart = dest + s[1], restLen = run[0] + run[1] - restStart;
+                    if (restLen > 0)
+                    {
+                        int at = lengths.BinarySearch(restLen);
+                        if (at < 0) at = ~at;
+                        free.Insert(at, new long[] { restStart, restLen });
+                        lengths.Insert(at, restLen);
+                    }
+                    moves++; moved += s[1]; removed += s[2] - 1; done = true;
+                }
+                else failures++;
+            }
+            if (!done && k >= free.Count) nofit++;
+        }
+        return new long[] { moves, moved, removed, failures, nofit, ext.Count };
+    }
+
+    public static string HashExcept(string path, long skipOffset, long skipLength)
+    {
+        using (var sha = SHA256.Create())
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20))
+        {
+            var buf = new byte[1 << 20];
+            long pos = 0;
+            int n;
+            while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    long p = pos + i;
+                    if (p >= skipOffset && p < skipOffset + skipLength) buf[i] = 0;
+                }
+                sha.TransformBlock(buf, 0, n, null, 0);
+                pos += n;
+            }
+            sha.TransformFinalBlock(buf, 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "");
+        }
+    }
+
+    static readonly HashSet<long> tried = new HashSet<long>();
+    public static void ResetTried() { tried.Clear(); }
+
+    static volatile bool writing;
+    static int lastValue;
+    static Thread writer;
+
+    // Keeps rewriting one region with a counter through its own write-through handle, as a running VM would
+    public static void StartWriter(string path, long offset, int length)
+    {
+        writing = true;
+        writer = new Thread(() =>
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.WriteThrough))
+            {
+                var buf = new byte[length];
+                for (int k = 1; writing; k++)
+                {
+                    for (int i = 0; i < length; i++) buf[i] = (byte)k;
+                    fs.Seek(offset, SeekOrigin.Begin);
+                    fs.Write(buf, 0, length);
+                    fs.Flush(true);
+                    lastValue = k;
+                }
+            }
+        });
+        writer.Start();
+    }
+
+    public static int StopWriter() { writing = false; writer.Join(); return lastValue; }
+
+    public static bool RegionIs(string path, long offset, int length, byte value)
+    {
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            var buf = new byte[length];
+            fs.Seek(offset, SeekOrigin.Begin);
+            int got = 0;
+            while (got < length) { int n = fs.Read(buf, got, length - got); if (n == 0) return false; got += n; }
+            foreach (var b in buf) if (b != value) return false;
+            return true;
+        }
+    }
+}
+'@
+
+function Attr([string]$path) {
+  $o = (& fsutil file queryOptimizeMetadata $path 2>$null) -join ' '
+  if ($o -match ':\s*(\d+)\s*\(0x') { [int]$Matches[1] } else { -1 }
+}
+function FreeGB { [math]::Floor((Get-PSDrive D).Free / 1GB) }
+function Holes($ext) { @($ext | Where-Object { $_[2] -lt 0 }).Count }
+
+if ($Inspect) {
+  foreach ($p in @($test, $Vhdx)) {
+    $h = [Defrag]::OpenFile($p)
+    $e = [Defrag]::Extents($h)
+    $h.Close()
+    $multi = 0; $pieces = 0
+    for ($i = 0; $i -lt $e.Count;) {
+      if ($e[$i][2] -lt 0) { $i++; continue }
+      $j = $i
+      while ($j -lt $e.Count -and $e[$j][2] -ge 0) { $j++ }
+      if ($j - $i -gt 1) { $multi++; $pieces += $j - $i }
+      $i = $j
+    }
+    Say ('{0}: {1} runs, {2} holes, {3:N1} MiB allocated, {4} stretches split into {5} extents, attr {6}' -f $p, $e.Count, (Holes $e), ([Defrag]::Allocated($p) / 1MB), $multi, $pieces, (Attr $p))
+  }
+  exit 0
+}
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Say 'not elevated: run this from an administrator PowerShell'; exit 1 }
+if (Test-Path $stopFile) { Say "STOP file present ($stopFile), remove it to run"; exit 1 }
+
+$vol = [Defrag]::OpenVolume('D')
+$passedMarker = Join-Path $dir 'phase1.passed'
+if (Test-Path $passedMarker) { Say ('phase 1 already passed at {0}' -f (Get-Content $passedMarker)) }
+else {
+Say '=== phase 1: self-test on a.bin'
+$region = 1MB
+$f = [Defrag]::OpenFile($test)
+$before = [Defrag]::Extents($f)
+$allocBefore = [Defrag]::Allocated($test)
+$hashBefore = [Defrag]::HashExcept($test, $region, $region)
+Say ('a.bin before: {0} runs, {1} holes, {2} MiB allocated' -f $before.Count, (Holes $before), ($allocBefore / 1MB))
+[Defrag]::StartWriter($test, $region, $region)
+$r = [Defrag]::Pass($vol, $f, 100000)
+$last = [Defrag]::StopWriter()
+$after = [Defrag]::Extents($f)
+$allocAfter = [Defrag]::Allocated($test)
+$hashAfter = [Defrag]::HashExcept($test, $region, $region)
+$regionOk = [Defrag]::RegionIs($test, $region, [int]$region, [byte]($last % 256))
+$f.Close()
+Say ('a.bin after: {0} runs, {1} holes, {2} MiB allocated; {3} moves, {4} failures; writer wrote {5} times, region ok: {6}' -f $after.Count, (Holes $after), ($allocAfter / 1MB), $r[0], $r[3], $last, $regionOk)
+$pass = ($hashBefore -eq $hashAfter) -and $regionOk -and ($allocBefore -eq $allocAfter) -and ((Holes $after) -eq (Holes $before)) -and ($after.Count -lt $before.Count) -and ($r[0] -gt 0)
+Say ("phase 1 {0}: content {1}, holes kept {2}, allocation kept {3}, fewer runs {4}" -f ($(if ($pass) { 'PASSED' } else { 'FAILED' })), ($hashBefore -eq $hashAfter), ((Holes $after) -eq (Holes $before)), ($allocBefore -eq $allocAfter), ($after.Count -lt $before.Count))
+if (-not $pass) { Say 'stopping: the real disk is not touched'; exit 2 }
+Set-Content -Path $passedMarker -Value ('{0:yyyy-MM-dd HH:mm:ss}' -f (Get-Date))
+}
+if ($TestOnly) { Say 'TestOnly: done'; exit 0 }
+
+Say "=== phase 2: $Vhdx"
+$f = [Defrag]::OpenFile($Vhdx)
+$start = [Defrag]::Extents($f)
+Say ('vhdx before: {0} runs, {1} holes, {2:N1} GiB allocated, attr {3}, D: {4} GB free' -f $start.Count, (Holes $start), ([Defrag]::Allocated($Vhdx) / 1GB), (Attr $Vhdx), (FreeGB))
+$totalMoves = 0; $totalGiB = 0.0
+[Defrag]::ResetTried()
+$prevRuns = [long]::MaxValue
+while ($true) {
+  if (Test-Path $stopFile) { Say 'STOP file found'; break }
+  if (((Get-Date) - $started).TotalMinutes -ge $MaxMinutes) { Say "time limit of $MaxMinutes min reached, run again to continue"; break }
+  if ((FreeGB) -lt $MinFreeGB) { Say "D: below $MinFreeGB GB free"; break }
+  $a = Attr $Vhdx
+  if ($a -lt 0) { Say 'cannot read the attribute list'; break }
+  if ($a -ge $CompactAt) {
+    & fsutil file optimizeMetadata $Vhdx | Out-Null
+    $a = Attr $Vhdx
+    Say "compacted: attr $a"
+    if ($a -ge $HardStop) { Say "attr $a stays at or above $HardStop after compaction"; break }
+  }
+  $r = [Defrag]::Pass($vol, $f, $MovesPerBatch)
+  $totalMoves += $r[0]; $totalGiB += $r[1] * 4096 / 1GB
+  Say ('batch: {0} moves, {1:N2} GiB, {2} fragments removed, {3} failures, {4} without a gap | runs were {5}, attr {6}, total {7} moves {8:N1} GiB' -f $r[0], ($r[1] * 4096 / 1GB), $r[2], $r[3], $r[4], $r[5], (Attr $Vhdx), $totalMoves, $totalGiB)
+  if ($r[0] -eq 0) { Say 'nothing left to move'; break }
+  if ($r[5] -ge $prevRuns) { Say 'the run count stopped falling, stopping'; break }
+  $prevRuns = $r[5]
+  if ($r[3] -gt $r[0]) { Say 'more failures than moves, stopping'; break }
+}
+& fsutil file optimizeMetadata $Vhdx | Out-Null
+$end = [Defrag]::Extents($f)
+Say ('vhdx after: {0} runs, {1} holes, {2:N1} GiB allocated, attr {3}, D: {4} GB free' -f $end.Count, (Holes $end), ([Defrag]::Allocated($Vhdx) / 1GB), (Attr $Vhdx), (FreeGB))
+$f.Close(); $vol.Close(); $log.Close()

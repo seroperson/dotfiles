@@ -1,0 +1,18 @@
+# Elevated: attach (or detach) archlinux's disk bare to the WSL VM, with disk-helper kept alive.
+param([ValidateSet('attach', 'detach')][string]$Action = 'attach')
+$log = 'D:\WSL\compact\compact-wsl.log'
+function W([string]$s) { $l = '{0:yyyy-MM-dd HH:mm:ss}  compact: {1}' -f (Get-Date), $s; Add-Content -Path $log -Value $l -Encoding UTF8 }
+$vhdx = 'D:\WSL\archlinux\ext4.vhdx'
+if ($Action -eq 'attach') {
+  if ((((wsl.exe -l --running -q) 2>$null | Out-String) -replace "`0", '') -match 'archlinux') { W 'STOP: archlinux is running, not attaching'; exit 3 }
+  Start-Process wsl.exe -ArgumentList '-d disk-helper -u root --exec sleep 86400' -WindowStyle Hidden
+  Start-Sleep 5
+  $o = (wsl.exe --mount --vhd $vhdx --bare 2>&1 | Out-String) -replace "`0", ''
+  W ("wsl --mount --vhd --bare exit {0}: {1}" -f $LASTEXITCODE, $o.Trim())
+} else {
+  $o = (wsl.exe --unmount $vhdx 2>&1 | Out-String) -replace "`0", ''
+  W ("wsl --unmount exit {0}: {1}" -f $LASTEXITCODE, $o.Trim())
+  wsl.exe --shutdown; Start-Sleep 3
+  $locked = try { $f = [IO.File]::Open($vhdx, 'Open', 'Read', 'None'); $f.Close(); $false } catch { $true }
+  W "wsl --shutdown; vhdx-locked=$locked"
+}

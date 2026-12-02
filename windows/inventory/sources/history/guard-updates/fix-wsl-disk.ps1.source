@@ -1,0 +1,33 @@
+# Save work and finish jobs in every WSL distro before manual VHDX maintenance stops them
+param([string]$Path = 'D:\WSL\archlinux\ext4.vhdx')
+
+# A segmented Arch root is maintained by the per-user storage service.
+$onlineState = 'D:\WSL\Arch-online-storage'
+if (Test-Path -LiteralPath (Join-Path $onlineState 'migration-id')) {
+    $readyPath = Join-Path $onlineState 'ready.json'
+    if (-not (Test-Path -LiteralPath $readyPath)) {
+        throw 'Arch storage migration is in progress. See D:\WSL\WSL-DISK-HANDOFF-2026-11-24.md.'
+    }
+    $enrollment = Get-Content -LiteralPath $readyPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($enrollment.identity -ne (Get-Content -LiteralPath (Join-Path $onlineState 'migration-id') -Raw -ErrorAction Stop).Trim() -or
+        $enrollment.identity -notmatch '^arch-store-[0-9a-f]{32}$') {
+        throw 'Arch storage identity mismatch. See D:\WSL\WSL-DISK-HANDOFF-2026-11-24.md.'
+    }
+    throw 'Arch uses online reclaim. Run D:\WSL\check-wsl-disk.ps1 for current status.' 
+}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+  Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Path `"$Path`""
+  return
+}
+Write-Host "This stops WSL (all distros) for a moment and compacts the NTFS metadata of $Path." -ForegroundColor Yellow
+wsl --shutdown
+if ($LASTEXITCODE -ne 0) { throw "WSL shutdown failed ($LASTEXITCODE)" }
+fsutil file optimizeMetadata /A $Path
+if ($LASTEXITCODE -ne 0) { throw "Metadata optimization failed ($LASTEXITCODE)" }
+Write-Host ''
+& (Join-Path $PSScriptRoot 'check-wsl-disk.ps1') -Path $Path
+Write-Host ''
+if ($LASTEXITCODE -ne 0) { throw "Disk health check needs attention ($LASTEXITCODE)" }
+Read-Host 'Done. Press Enter to close'

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Inside archlinux after the restart (same checks as compact-wsl.ps1 Start-AndVerify), plus a write test.
+d=$(findmnt -no SOURCE /)
+echo "root on $d"
+dumpe2fs -h "$d" 2>/dev/null | grep -E '^(Filesystem state|FS Error count)'
+echo "kernel disk errors: $(dmesg | grep -ciE 'ext4-fs (error|warning)|i/o error, dev|buffer i/o')"
+df -h / | tail -n 1
+echo ok > /root/.compact-write-test && rm /root/.compact-write-test && echo "write test ok"
+sleep 20
+echo "docker $(systemctl is-active docker) runner $(systemctl is-active gitlab-runner) disk-guard $(systemctl --user -M seroperson@ is-active disk-guard 2>/dev/null)"
+test -e /home/seroperson/.cache/disk-guard/ballast && echo "ballast present" || echo "ballast absent"
+echo "mount options: $(findmnt -no OPTIONS /)"

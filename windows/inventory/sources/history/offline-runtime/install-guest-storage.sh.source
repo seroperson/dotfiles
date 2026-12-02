@@ -1,0 +1,53 @@
+#!/bin/sh
+# Run only in the separate offline helper, against an explicitly identified mount.
+set -eu
+m=$1
+pkg=$2
+identity=$3
+uuid=$4
+case "$m" in /target|/stage) ;; *) exit 2;; esac
+case "$identity" in arch-store-*|systemd-lab-*|reconnect-lab-*) ;; *) exit 3;; esac
+mountpoint -q "$m"
+dev=$(findmnt -nro SOURCE --target "$m")
+test -b "$dev"
+test "$(cat /sys/class/block/$(basename "$(readlink -f "$dev")")/backend)" = "$identity"
+test "$(blkid -s UUID -o value "$dev")" = "$uuid"
+case ",$(findmnt -nro OPTIONS --target "$m")," in *,rw,*) ;; *) exit 4;; esac
+test "$(readlink -f "$m/etc")" = "$m/etc"
+test "$(readlink -f "$m/etc/systemd/system")" = "$m/etc/systemd/system"
+cd "$pkg"
+sha256sum -c SHA256SUMS
+unitdir="$m/etc/systemd/system"
+put() {
+    from=$1
+    dest=$2
+    dir=${dest%/*}
+    test "$(readlink -f "$dir")" = "$dir"
+    if test -L "$dest"; then echo "Unexpected unit symlink $dest" >&2; exit 1; fi
+    if test -e "$dest"; then test "$(sha256sum < "$from")" = "$(sha256sum < "$dest")"; return; fi
+    tmp=$(mktemp "$dir/.arch-storage-install.XXXXXX")
+    install -m 0644 "$from" "$tmp"
+    sync -d "$tmp"
+    mv -T "$tmp" "$dest"
+}
+for unit in arch-online-reconnect.service arch-online-reclaim.service arch-online-reclaim.timer; do
+    put "$unit" "$unitdir/$unit"
+done
+for legacy in arch-retain-blocks.service fstrim.service; do
+    dir="$unitdir/$legacy.d"
+    test ! -L "$dir"
+    mkdir -p "$dir"
+    put "$legacy.d/arch-online-storage.conf" "$dir/arch-online-storage.conf"
+done
+enable() {
+    dir="$unitdir/$1.wants"
+    test ! -L "$dir"
+    mkdir -p "$dir"
+    dst="$dir/$2"
+    if test -e "$dst" || test -L "$dst"; then test "$(readlink "$dst")" = "../$2"; else ln -s "../$2" "$dst"; fi
+}
+enable multi-user.target arch-online-reconnect.service
+enable timers.target arch-online-reclaim.timer
+test "$(cat storage-id)" = "$identity"
+put storage-id "$m/etc/arch-online-storage-id"
+sync -f "$m"

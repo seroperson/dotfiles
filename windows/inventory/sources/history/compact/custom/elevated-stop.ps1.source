@@ -1,0 +1,10 @@
+$log = 'D:\WSL\compact\compact-wsl.log'
+function W([string]$s) { $l = '{0:yyyy-MM-dd HH:mm:ss}  compact: {1}' -f (Get-Date), $s; Add-Content -Path $log -Value $l -Encoding UTF8 }
+$t = Get-ScheduledTask -TaskName 'WSL disk health check' -ErrorAction SilentlyContinue
+if ($t -and $t.State -eq 'Running') { W 'STOP: health task is running right now'; exit 4 }
+if ($t -and $t.State -ne 'Disabled') { Disable-ScheduledTask -TaskName 'WSL disk health check' | Out-Null; Set-Content 'D:\WSL\compact\task-was-enabled' 'yes'; W "disabled 'WSL disk health check' for the duration" }
+wsl.exe --shutdown
+Start-Sleep 3
+$running = (((wsl.exe -l --running -q) 2>$null | Out-String) -replace "`0", '') -match '\S'
+$locked = try { $f = [IO.File]::Open('D:\WSL\archlinux\ext4.vhdx', 'Open', 'Read', 'None'); $f.Close(); $false } catch { $true }
+W "wsl --shutdown; running=$running vhdx-locked=$locked"

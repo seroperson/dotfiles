@@ -1,0 +1,44 @@
+#!/bin/sh
+# Root in the disk-helper distro: checks the detached archlinux filesystem, found by its UUID, and trims its free space
+# Usage: helper-check.sh <fs-uuid> <log>
+set -u
+uuid=$1 log=$2 mnt=/mnt/archlinux-check
+
+say() { echo "$(date -u '+%F %T') UTC  helper: $*" | tee -a "$log"; }
+fail() { say "FAILED: $*"; exit 1; }
+field() { dumpe2fs -h "$dev" 2>/dev/null | sed -n "s/^$1: *//p"; }
+fsck_clean() {
+  e2fsck -f -n "$dev" >> "$log" 2>&1
+  rc=$?
+  [ $rc -eq 0 ] || fail "e2fsck -f -n exit $rc $1"
+  say "e2fsck -f -n clean $1"
+}
+
+dev=
+for d in /dev/sd? /dev/loop[0-9]*; do
+  [ -b "$d" ] || continue
+  [ "$(dumpe2fs -h "$d" 2>/dev/null | sed -n 's/^Filesystem UUID: *//p')" = "$uuid" ] || continue
+  [ -z "$dev" ] || fail "both $dev and $d carry $uuid"
+  dev=$d
+done
+[ -n "$dev" ] || fail "no block device carries $uuid"
+grep -q "^$dev " /proc/mounts && fail "$dev is mounted"
+# a disk mounted by another distro is invisible in this mount namespace, only e2fsck's exclusive-open probe sees it
+e2fsck -n "$dev" 2>&1 | head -n 5 | grep -q 'is in use' && fail "$dev is in use, is $uuid still mounted by a running distro?"
+say "$dev: $(field 'Block count') blocks, state $(field 'Filesystem state'), $(e2fsck -V 2>&1 | head -n 1)"
+
+e2fsck -f -p "$dev" >> "$log" 2>&1
+rc=$?
+say "e2fsck -f -p exit $rc"
+[ $rc -le 1 ] || fail "e2fsck -f -p exit $rc, the filesystem needs a manual check"
+fsck_clean "after the preen"
+
+mkdir -p "$mnt"
+mount -t ext4 -o noatime "$dev" "$mnt" || fail "mount failed"
+fstrim -v "$mnt" >> "$log" 2>&1
+rc=$?
+umount "$mnt" || fail "umount failed, $dev is still mounted at $mnt"
+[ $rc -eq 0 ] || fail "fstrim exit $rc"
+say "$(tail -n 1 "$log")"
+fsck_clean "after the trim"
+say "done ok"

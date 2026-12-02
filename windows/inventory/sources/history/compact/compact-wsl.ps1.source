@@ -1,0 +1,219 @@
+# Offline maintenance of the WSL disk: checks and trims the archlinux filesystem from a helper distro, then compacts ext4.vhdx
+# Usage: powershell -ExecutionPolicy Bypass -File D:\WSL\compact\compact-wsl.ps1 -Phase check|prepare|run|recover
+# run and recover need an elevated PowerShell; check and prepare do not, and neither stops WSL
+param(
+  [Parameter(Mandatory = $true)][ValidateSet('check', 'prepare', 'run', 'recover')][string]$Phase,
+  [string]$Vhdx = 'D:\WSL\archlinux\ext4.vhdx',
+  [string]$Distro = 'archlinux',
+  [string]$FsUuid = '584e7561-1c94-46e0-83aa-0f371edb2b90',
+  [string]$Helper = 'disk-helper',
+  [string]$HelperDir = 'D:\WSL\disk-helper',
+  [string]$TaskName = 'WSL disk health check',
+  [string]$User = 'seroperson',
+  [int]$MinFreeGB = 180,
+  [string]$Dir = 'D:\WSL\compact'
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$Log = Join-Path $Dir 'compact-wsl.log'
+$TaskMarker = Join-Path $Dir 'task-was-enabled'
+$LinuxScript = '/mnt/d/WSL/compact/helper-check.sh'
+$LinuxLog = '/mnt/d/WSL/compact/compact-wsl.log'
+
+Add-Type -Namespace Native -Name Fs -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern uint GetCompressedFileSizeW(string lpFileName, out uint lpFileSizeHigh);
+'@
+
+function Write-Log([string]$s) {
+  $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $s
+  Write-Host $line
+  Add-Content -Path $Log -Value $line -Encoding UTF8
+}
+# Windows PowerShell turns any stderr line of a native command into a terminating error under 'Stop'
+function Invoke-Native([string]$exe, [string[]]$arguments) {
+  $ErrorActionPreference = 'Continue'
+  $out = (& $exe @arguments 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -replace "`0", '').Trim() }
+}
+function Invoke-Linux([string]$distro, [string]$command) {
+  Invoke-Native 'wsl.exe' @('-d', $distro, '-u', 'root', '--exec', 'sh', '-c', $command)
+}
+function Get-Allocated { $hi = [uint32]0; $lo = [Native.Fs]::GetCompressedFileSizeW($Vhdx, [ref]$hi); [int64]$hi * 4294967296 + $lo }
+function Get-Attr {
+  $m = [regex]::Match((Invoke-Native 'fsutil.exe' @('file', 'queryOptimizeMetadata', $Vhdx)).Out, ':\s*(\d+)\s*\(0x[0-9a-fA-F]+\)')
+  if ($m.Success) { [int64]$m.Groups[1].Value } else { -1 }
+}
+function Get-FreeGB { [math]::Round((Get-PSDrive $Vhdx.Substring(0, 1)).Free / 1GB, 1) }
+function Snapshot([string]$label) {
+  $attr = Get-Attr
+  Write-Log ([string]::Format([Globalization.CultureInfo]::InvariantCulture,
+    '{0}: length {1:N1} GiB, on disk {2:N1} GiB, attribute list {3:N0} B ({4:N0}% of 262,144), D: free {5} GiB',
+    $label, ((Get-Item $Vhdx).Length / 1GB), ((Get-Allocated) / 1GB), $attr, (100 * $attr / 262144), (Get-FreeGB)))
+}
+function Get-Distros([switch]$Running) {
+  $all = (Invoke-Native 'wsl.exe' @('-l', '-q')).Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+  if (-not $Running) { return $all }
+  (Invoke-Native 'wsl.exe' @('-l', '--running', '-q')).Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $all -contains $_ }
+}
+function Assert-Admin {
+  $p = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+  if (-not $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "-Phase $Phase needs an elevated PowerShell" }
+}
+function Test-Locked {
+  try { $f = [IO.File]::Open($Vhdx, 'Open', 'Read', 'None'); $f.Close(); $false } catch { $true }
+}
+function Stop-Wsl {
+  Write-Log 'wsl --shutdown'
+  $null = Invoke-Native 'wsl.exe' @('--shutdown')
+  $left = @(Get-Distros -Running)
+  if ($left.Count) { throw "still running after wsl --shutdown: $($left -join ', ')" }
+  if (Test-Locked) { throw "$Vhdx is still open by another process" }
+}
+function Invoke-Diskpart([string[]]$commands) {
+  $script = Join-Path $env:TEMP 'compact-wsl.diskpart.txt'
+  Set-Content -Path $script -Value $commands -Encoding ASCII
+  try { $r = Invoke-Native 'diskpart.exe' @('/s', $script) } finally { Remove-Item $script -ErrorAction SilentlyContinue }
+  Add-Content -Path $Log -Value $r.Out -Encoding UTF8
+  $r.Code
+}
+function Test-HelperTools {
+  if (-not ((Get-Distros) -contains $Helper)) { return "helper distro $Helper is not imported, run -Phase prepare" }
+  $r = Invoke-Linux $Helper 'e2fsck -V 2>&1 | head -n 1; for t in e2fsck dumpe2fs fstrim mount umount; do command -v $t >/dev/null || echo missing $t; done'
+  $m = [regex]::Match($r.Out, 'e2fsck (\d+)\.(\d+)')
+  if (-not $m.Success -or $r.Out -match 'missing') { return "helper tools are not ready: $($r.Out -replace '\s+', ' ')" }
+  # orphan_file, which this filesystem uses, needs e2fsprogs 1.47
+  if ([int]$m.Groups[1].Value -lt 1 -or ([int]$m.Groups[1].Value -eq 1 -and [int]$m.Groups[2].Value -lt 47)) { return "helper has $($m.Value), 1.47 or newer is needed" }
+  ''
+}
+function Get-RootUuid {
+  (Invoke-Linux $Distro 'dumpe2fs -h $(findmnt -no SOURCE /) 2>/dev/null | sed -n ''s/^Filesystem UUID: *//p''').Out
+}
+function Start-AndVerify {
+  Write-Log "checking $Distro, which starts it when it is stopped"
+  $verify = 'd=$(findmnt -no SOURCE /); echo root on $d; dumpe2fs -h $d 2>/dev/null | grep -E ''^(Filesystem state|FS Error count)''; echo kernel disk errors: $(dmesg | grep -ciE ''ext4-fs (error|warning)|i/o error|buffer i/o''); df -h / | tail -n 1; echo docker $(systemctl is-active docker) runner $(systemctl is-active gitlab-runner) disk-guard $(systemctl --user -M @U@@ is-active disk-guard); test -e /home/@U@/.cache/disk-guard/ballast && echo ballast present || echo ballast absent'
+  $r = Invoke-Linux $Distro $verify.Replace('@U@', $User)
+  Write-Log ('after start: ' + ($r.Out -replace '\s*\n\s*', ' | '))
+}
+
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+Write-Log "=== phase $Phase"
+
+if ($Phase -eq 'check') {
+  Snapshot 'now'
+  Write-Log ('distros: {0}; running: {1}' -f ((Get-Distros) -join ', '), ((Get-Distros -Running) -join ', '))
+  $tools = Test-HelperTools
+  Write-Log $(if ($tools) { $tools } else { "helper $Helper is ready" })
+  $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Write-Log ('health task: {0}' -f $(if ($task) { $task.State } else { 'missing' }))
+  if ((Get-Distros -Running) -contains $Distro) {
+    $uuid = Get-RootUuid
+    Write-Log ('{0} root UUID {1} ({2})' -f $Distro, $uuid, $(if ($uuid -eq $FsUuid) { 'as expected' } else { "EXPECTED $FsUuid" }))
+    Start-AndVerify
+  }
+  if ((Get-FreeGB) -lt $MinFreeGB) { Write-Log "WARNING: under $MinFreeGB GiB free on D:, -Phase run would refuse" }
+  exit 0
+}
+
+if ($Phase -eq 'prepare') {
+  if (-not ((Get-Distros) -contains $Helper)) {
+    New-Item -ItemType Directory -Force -Path $HelperDir | Out-Null
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $base = 'https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/'
+    $yamlFile = Join-Path $HelperDir 'latest-releases.yaml'
+    Invoke-WebRequest -UseBasicParsing -Uri ($base + 'latest-releases.yaml') -OutFile $yamlFile
+    $m = [regex]::Match((Get-Content -Raw $yamlFile), '(?s)flavor:\s*alpine-minirootfs\s.*?file:\s*(\S+).*?sha256:\s*([0-9a-f]{64})')
+    Remove-Item $yamlFile
+    if (-not $m.Success) { throw 'no alpine-minirootfs entry in latest-releases.yaml' }
+    $tar = Join-Path $HelperDir $m.Groups[1].Value
+    Write-Log "downloading $($m.Groups[1].Value)"
+    Invoke-WebRequest -UseBasicParsing -Uri ($base + $m.Groups[1].Value) -OutFile $tar
+    if ((Get-FileHash $tar -Algorithm SHA256).Hash.ToLower() -ne $m.Groups[2].Value) { Remove-Item $tar; throw "sha256 mismatch for $tar" }
+    $r = Invoke-Native 'wsl.exe' @('--import', $Helper, $HelperDir, $tar, '--version', '2')
+    Remove-Item $tar
+    if ($r.Code -ne 0) { throw "wsl --import exit $($r.Code): $($r.Out)" }
+    Write-Log "imported $Helper into $HelperDir"
+  }
+  $r = Invoke-Linux $Helper 'apk add --no-cache e2fsprogs e2fsprogs-extra util-linux util-linux-misc 2>&1 | tail -n 2'
+  Write-Log ('apk: ' + ($r.Out -replace '\s*\n\s*', ' | '))
+  $tools = Test-HelperTools
+  if ($tools) { throw $tools }
+  Write-Log "helper $Helper is ready"
+  exit 0
+}
+
+Assert-Admin
+
+if ($Phase -eq 'recover') {
+  $null = Invoke-Native 'wsl.exe' @('--unmount', $Vhdx)
+  if (Test-Path $TaskMarker) { Enable-ScheduledTask -TaskName $TaskName | Out-Null; Remove-Item $TaskMarker; Write-Log "re-enabled '$TaskName'" }
+  Start-AndVerify
+  Snapshot 'after recover'
+  exit 0
+}
+
+Snapshot 'before'
+$tools = Test-HelperTools
+if ($tools) { Write-Log "STOP: $tools"; exit 2 }
+if ((Get-FreeGB) -lt $MinFreeGB) { Write-Log "STOP: under $MinFreeGB GiB free on D:, the compaction relocates blocks"; exit 3 }
+$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($task -and $task.State -eq 'Running') { Write-Log 'STOP: the health task is running right now; run this phase again once it finishes'; exit 4 }
+if ((Get-Distros -Running) -contains $Distro) {
+  $uuid = Get-RootUuid
+  if ($uuid -ne $FsUuid) { Write-Log "STOP: $Distro root UUID is '$uuid', expected $FsUuid"; exit 5 }
+  Write-Log "stopping gitlab-runner and docker inside $Distro, making sure disk-guard and its ballast are gone, then sync"
+  $r = Invoke-Linux $Distro ('systemctl stop gitlab-runner docker.socket docker 2>&1; systemctl --user -M @U@@ disable --now disk-guard 2>/dev/null; rm -f /home/@U@/.cache/disk-guard/ballast; sync; echo synced'.Replace('@U@', $User))
+  Write-Log ('inside: ' + ($r.Out -replace '\s*\n\s*', ' | '))
+}
+
+$failed = $false
+$fsProblem = $false
+$mounted = $false
+try {
+  if ($task -and $task.State -ne 'Disabled') {
+    Disable-ScheduledTask -TaskName $TaskName | Out-Null
+    Set-Content -Path $TaskMarker -Value 'yes'
+    Write-Log "disabled '$TaskName' for the duration"
+  }
+  Stop-Wsl
+  Write-Log 'wsl --mount --vhd --bare'
+  $r = Invoke-Native 'wsl.exe' @('--mount', '--vhd', $Vhdx, '--bare')
+  if ($r.Code -ne 0) { throw "wsl --mount exit $($r.Code): $($r.Out)" }
+  $mounted = $true
+  Write-Log "checking and trimming the filesystem from $Helper (e2fsck twice, fstrim, e2fsck again)"
+  $start = Get-Date
+  $r = Invoke-Native 'wsl.exe' @('-d', $Helper, '-u', 'root', '--exec', 'sh', $LinuxScript, $FsUuid, $LinuxLog)
+  Write-Log ('helper exit {0} after {1:N0} min' -f $r.Code, ((Get-Date) - $start).TotalMinutes)
+  if ($r.Code -ne 0 -or $r.Out -notmatch 'done ok') { $fsProblem = $true; throw 'the filesystem check did not pass' }
+  $r = Invoke-Native 'wsl.exe' @('--unmount', $Vhdx)
+  if ($r.Code -ne 0) { throw "wsl --unmount exit $($r.Code): $($r.Out)" }
+  $mounted = $false
+  Stop-Wsl
+  Snapshot 'after check and trim'
+  if ((Get-FreeGB) -lt $MinFreeGB) { throw "under $MinFreeGB GiB free on D:, compaction skipped" }
+
+  Write-Log 'diskpart: select vdisk, compact vdisk'
+  $start = Get-Date
+  $code = Invoke-Diskpart @("select vdisk file=`"$Vhdx`"", 'compact vdisk')
+  Write-Log ('diskpart exit {0} after {1:N0} min' -f $code, ((Get-Date) - $start).TotalMinutes)
+  if ($code -ne 0) { throw "diskpart failed with exit $code, its output is in $Log" }
+  Snapshot 'after compact'
+  $r = Invoke-Native 'fsutil.exe' @('file', 'optimizeMetadata', $Vhdx)
+  Write-Log ('optimizeMetadata exit {0}: {1}' -f $r.Code, ($r.Out -replace '\s+', ' '))
+  Snapshot 'after optimizeMetadata'
+} catch {
+  $failed = $true
+  Write-Log ('FAILED: {0}' -f $_.Exception.Message)
+} finally {
+  if ($mounted) { $null = Invoke-Native 'wsl.exe' @('--unmount', $Vhdx); Write-Log 'unmounted the disk from the helper' }
+  if (Test-Path $TaskMarker) { Enable-ScheduledTask -TaskName $TaskName | Out-Null; Remove-Item $TaskMarker; Write-Log "re-enabled '$TaskName'" }
+}
+
+if ($fsProblem) {
+  Write-Log "STOP: $Distro stays stopped and nothing was compacted. The e2fsck output is in $Log; ask the user what to do"
+  exit 1
+}
+Start-AndVerify
+Snapshot 'final'
+if ($failed) { exit 1 }
+exit 0

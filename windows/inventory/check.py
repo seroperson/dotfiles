@@ -57,6 +57,8 @@ def check(repo_only):
                 allowed = relative.parent == PurePosixPath('windows') or relative.is_relative_to('windows/inventory/sources')
                 if not allowed or '..' in relative.parts or '\\' in source or ':' in source:
                     raise ValueError(f'invalid source: {source}')
+                if relative.is_relative_to('windows/inventory/sources/history') and relative.suffix != '.source':
+                    raise ValueError(f'historical reference must end in .source: {source}')
                 if source not in copies:
                     copies[source] = size, digest
                     targets.append((source, REPO / source))

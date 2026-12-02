@@ -1,0 +1,244 @@
+[CmdletBinding()]
+param([switch]$Preflight, [string]$RecoveryDirectory, [switch]$RepairNix)
+
+
+# A segmented Arch root is maintained by the per-user storage service.
+$onlineState = 'D:\WSL\Arch-online-storage'
+if (Test-Path -LiteralPath (Join-Path $onlineState 'migration-id')) {
+    $readyPath = Join-Path $onlineState 'ready.json'
+    if (-not (Test-Path -LiteralPath $readyPath)) {
+        throw 'Arch storage migration is in progress. See D:\WSL\WSL-DISK-HANDOFF-2026-11-24.md.'
+    }
+    $enrollment = Get-Content -LiteralPath $readyPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if ($enrollment.identity -ne (Get-Content -LiteralPath (Join-Path $onlineState 'migration-id') -Raw -ErrorAction Stop).Trim() -or
+        $enrollment.identity -notmatch '^arch-store-[0-9a-f]{32}$') {
+        throw 'Arch storage identity mismatch. See D:\WSL\WSL-DISK-HANDOFF-2026-11-24.md.'
+    }
+    if (-not $Preflight -or $RepairNix -or $RecoveryDirectory) {
+        throw 'This repair script targets the former Arch VHDX. Use the current recovery handoff in D:\WSL.'
+    }
+    $task = Get-ScheduledTask -TaskName 'Arch online storage' -ErrorAction Stop
+    $freeBytes = (Get-PSDrive -Name D -ErrorAction Stop).Free
+    [pscustomobject]@{ArchStorage = 'Segmented ext4'; StorageTask = $task.State.ToString(); DFreeGiB = [math]::Round($freeBytes / 1GB, 2); EmergencyFloorGiB = 1}
+    return
+}
+
+$ErrorActionPreference = 'Stop'
+$arch = 'archlinux'
+$helper = 'disk-helper'
+$uuid = '584e7561-1c94-46e0-83aa-0f371edb2b90'
+$original = 'D:\WSL\archlinux\ext4.vhdx'
+$taskName = 'WSL disk health check'
+$log = Join-Path $PSScriptRoot ("repair-{0:yyyyMMdd-HHmmss}-{1}.log" -f (Get-Date), $PID)
+$attached = $false
+$helperStarted = $false
+$restoreTask = $false
+$exitCode = 0
+
+function Write-Log([string]$message) {
+    $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $message
+    Write-Host $line
+    Add-Content -LiteralPath $log -Value $line -Encoding UTF8
+}
+
+function Invoke-Tool([string]$program, [string[]]$arguments) {
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath $PSScriptRoot
+    try {
+        $lines = @(& $program @arguments 2>&1)
+        $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    $value = (($lines | ForEach-Object { "$_" }) -join [Environment]::NewLine).Replace([string][char]0, '').Trim()
+    return [pscustomobject]@{ Code = $code; Text = $value }
+}
+
+function Checked([string]$program, [string[]]$arguments) {
+    $result = Invoke-Tool $program $arguments
+    if ($result.Code -ne 0) { throw "$program $($arguments -join ' ') exited $($result.Code): $($result.Text)" }
+    return $result.Text
+}
+
+function Linux([string[]]$command) {
+    return Checked 'wsl.exe' (@('-d', $helper, '-u', 'root', '--exec') + $command)
+}
+
+function Running-Distros {
+    $text = Checked 'wsl.exe' @('--list', '--running', '--quiet')
+    return @($text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+
+function Registered-Disk([string]$name) {
+    $keys = @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss |
+        Where-Object { $_.GetValue('DistributionName') -eq $name })
+    if ($keys.Count -ne 1 -or $keys[0].GetValue('Version') -ne 2) { throw "Expected one WSL 2 distribution called $name under this Windows account" }
+    return Join-Path ($keys[0].GetValue('BasePath') -replace '^\\\\\?\\','') ($keys[0].GetValue('VhdFileName','ext4.vhdx'))
+}
+
+function Host-State([string]$path) {
+    $raw = Checked 'fsutil.exe' @('file','queryOptimizeMetadata',$path)
+    $match = [regex]::Match($raw, '(?m):\s*\d+\s*\(0x([0-9a-fA-F]+)\)')
+    if (-not $match.Success) { throw "Could not read the NTFS attribute-list size for $path" }
+    $bytes = [Convert]::ToInt64($match.Groups[1].Value,16)
+    $disk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($path))
+    $free = $disk.AvailableFreeSpace
+    Write-Log ("{0}: NTFS attribute list {1}/262144 bytes; {2:N1} GiB available" -f $path,$bytes,($free/1GB))
+    return [pscustomobject]@{ Safe = ($bytes -lt 212000 -and $free -ge 30GB); Free = $free; AttributeBytes = $bytes }
+}
+
+function Copy-RecoveryDisk([string]$source, [string]$directory) {
+    if (-not [IO.Path]::IsPathRooted($directory) -or $directory -notmatch '^[A-Za-z]:\\') { throw 'Use an absolute path on another local NTFS drive' }
+    $directory = [IO.Path]::GetFullPath($directory)
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($directory))
+    if ($drive.Name -eq [IO.Path]::GetPathRoot($source) -or $drive.DriveFormat -ne 'NTFS') { throw 'The recovery directory must be on another NTFS drive' }
+    $length = (Get-Item -LiteralPath $source).Length
+    if ($drive.AvailableFreeSpace -lt ($length + 30GB)) { throw ("The destination needs {0:N1} GiB free for the ordinary file copy and 30 GiB of headroom" -f ($length/1GB + 30)) }
+    $target = Join-Path $directory 'ext4.vhdx'
+    $partial = "$target.partial"
+    if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $partial)) { throw "Choose a fresh recovery directory; $target or its partial copy already exists" }
+    $null = [IO.Directory]::CreateDirectory($directory)
+    $parent = Get-Item -LiteralPath $directory
+    while ($parent) {
+        if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Recovery directory uses a reparse point at $($parent.FullName)" }
+        $parent = $parent.Parent
+    }
+    $inputFile = [IO.File]::Open($source,'Open','Read','None')
+    try {
+        $outputFile = [IO.File]::Open($partial,'CreateNew','Write','None')
+        try {
+            $invalid = [IO.FileAttributes]::SparseFile -bor [IO.FileAttributes]::Compressed -bor [IO.FileAttributes]::Encrypted
+            if ([IO.File]::GetAttributes($partial) -band $invalid) { throw 'Choose an uncompressed, unencrypted NTFS directory' }
+            Write-Log "Copying the offline image to $partial and hashing the source"
+            $hash = [Security.Cryptography.SHA256]::Create()
+            try {
+                $buffer = New-Object byte[] (8MB)
+                $next = 32GB
+                while (($count = $inputFile.Read($buffer,0,$buffer.Length)) -gt 0) {
+                    $outputFile.Write($buffer,0,$count)
+                    $null = $hash.TransformBlock($buffer,0,$count,$buffer,0)
+                    if ($inputFile.Position -ge $next) { Write-Log ("Copied {0:N0} GiB" -f ($next/1GB)); $next += 32GB }
+                }
+                $null = $hash.TransformFinalBlock($buffer,0,0)
+                $expected = [BitConverter]::ToString($hash.Hash).Replace('-','')
+            } finally { $hash.Dispose() }
+            $outputFile.Flush($true)
+        } finally { $outputFile.Dispose() }
+        if ((Get-Item -LiteralPath $partial).Length -ne $inputFile.Length -or (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $expected) { throw 'The destination failed byte verification' }
+    } finally { $inputFile.Dispose() }
+    [IO.File]::Move($partial,$target)
+    Write-Log "Verified offline copy SHA-256 $expected"
+    return $target
+}
+
+function Fsck([string]$flags, [string]$device) {
+    $running = @(Running-Distros)
+    if ($running.Count -ne 1 -or $running[0] -ne $helper) { throw "Expected only $helper to be running" }
+    $id = Linux @('blkid','-p','-s','UUID','-o','value',$device)
+    if ($id -ne $uuid -or (Linux @('lsblk','-n','-o','MOUNTPOINTS',$device))) { throw "Device identity or mount state changed for $device" }
+    Write-Log "Starting e2fsck $flags on $device; this can take time"
+    $r = Invoke-Tool 'wsl.exe' @('-d',$helper,'-u','root','--exec','env','LC_ALL=C','e2fsck',$flags,$device)
+    Write-Log $r.Text
+    Write-Log "e2fsck $flags exit $($r.Code)"
+    return $r.Code
+}
+
+try {
+    if ($RecoveryDirectory -and $RepairNix) { throw 'Use -RepairNix only with the original distro. Inspect the recovered copy separately after registering it' }
+    if ((Registered-Disk $arch) -ne $original) { throw "Registration for $arch does not match $original" }
+    $helperDisk = Registered-Disk $helper
+    if (-not (Test-Path -LiteralPath $helperDisk) -or $helperDisk -eq $original) { throw 'Invalid disk-helper registration' }
+    $state = Host-State $original
+    $running = @(Running-Distros)
+    Write-Log "Running distributions: $($running -join ', ')"
+    Write-Log "Source size $([math]::Round((Get-Item -LiteralPath $original).Length/1GB,1)) GiB"
+    if ($Preflight) { Write-Log 'Preflight complete'; return }
+    if ($running.Count) { throw 'Close WSL clients, run wsl.exe --shutdown from Windows, then rerun this script' }
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Open PowerShell as Administrator under the same Windows account' }
+    $mutex = [Threading.Mutex]::new($false, 'Global\ArchWSL-Offline-Repair')
+    try { $ownsMutex = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsMutex = $true }
+    if (-not $ownsMutex) { throw 'Another offline repair is running' }
+    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    if ($task.State -eq 'Running') { throw 'The disk health task is running; retry after it finishes' }
+    if ($task.State -ne 'Disabled') { Disable-ScheduledTask -TaskName $taskName | Out-Null; $restoreTask = $true }
+    if ($RecoveryDirectory) {
+        $targetDisk = Copy-RecoveryDisk $original $RecoveryDirectory
+    } else {
+        $targetDisk = $original
+        $lock = [IO.File]::Open($original,'Open','Read','None')
+        $lock.Dispose()
+        Write-Log 'Optimizing the offline VHDX NTFS metadata'
+        Write-Log (Checked 'fsutil.exe' @('file','optimizeMetadata',$original))
+    }
+    $state = Host-State $targetDisk
+    $allowWrites = $state.Safe
+    if (-not $allowWrites) { Write-Log 'Host headroom is below the repair threshold; the ext4 inspection will be read-only' }
+    if (@(Running-Distros).Count) { throw 'A distribution restarted during host maintenance; close its launcher and retry' }
+    $helperStarted = $true
+    $before = (Linux @('lsblk','-d','-n','-p','-o','NAME')) -split '\r?\n'
+    $null = Checked 'wsl.exe' @('--mount','--vhd',$targetDisk,'--bare')
+    $attached = $true
+    $after = (Linux @('lsblk','-d','-n','-p','-o','NAME')) -split '\r?\n'
+    $new = @($after | Where-Object { $_ -and $_ -notin $before })
+    if ($new.Count -ne 1 -or $new[0] -notmatch '^/dev/sd[a-z]+$') { throw "Could not uniquely identify the newly attached disk: $new" }
+    $dev = $new[0]
+    if ((Linux @('blkid','-p','-s','UUID','-o','value',$dev)) -ne $uuid -or (Linux @('blkid','-p','-s','TYPE','-o','value',$dev)) -ne 'ext4') { throw "Unexpected filesystem on $dev" }
+    $null = Linux @('blockdev','--setro',$dev)
+    if ((Linux @('blockdev','--getro',$dev)) -ne '1') { throw 'Could not enforce read-only inspection' }
+    $check = Fsck '-fn' $dev
+    if ($check -notin @(0,4)) { throw 'Read-only fsck failed operationally; check the log' }
+    $header = Linux @('env','LC_ALL=C','dumpe2fs','-h',$dev)
+    $journalPending = $header -match '(?m)^Filesystem features:.*\bneeds_recovery\b'
+    $state = Host-State $targetDisk
+    if (-not $allowWrites -or -not $state.Safe) { throw 'Host storage still needs repair. Keep Arch stopped. Provide another NTFS drive with room for the offline image plus 30 GiB, then rerun with -RecoveryDirectory E:\WSL-Recovery. The source was only inspected by e2fsck' }
+    if ($check -eq 4 -or $journalPending) {
+        $null = Linux @('blockdev','--setrw',$dev)
+        $repair = Fsck '-fp' $dev
+        if ($repair -notin @(0,1)) { throw 'Automatic ext4 repair did not complete; keep Arch stopped and inspect the log' }
+        $null = Linux @('blockdev','--setro',$dev)
+        if ((Fsck '-fn' $dev) -ne 0) { throw 'Verification after repair failed' }
+    }
+} catch {
+    $exitCode = 1
+    Write-Log "STOP: $($_.Exception.Message)"
+} finally {
+    if ($attached) {
+        $result = Invoke-Tool 'wsl.exe' @('--unmount',$targetDisk)
+        if ($result.Code -ne 0) { $exitCode = 1; Write-Log "Detach failed: $($result.Text)" } else { Write-Log 'Detached the inspected disk' }
+    }
+    if ($helperStarted) {
+        $result = Invoke-Tool 'wsl.exe' @('--terminate',$helper)
+        if ($result.Code -ne 0) { $exitCode = 1; Write-Log "Helper termination failed: $($result.Text)" }
+    }
+    if ($restoreTask) {
+        try { Enable-ScheduledTask -TaskName $taskName | Out-Null }
+        catch { $exitCode = 1; Write-Log "Re-enable the disk health task: $($_.Exception.Message)" }
+    }
+}
+if ($exitCode -eq 0) {
+    try {
+        if (-not (Host-State $targetDisk).Safe) { throw 'Host headroom changed during the check' }
+        Write-Log 'PASS: host headroom verified and offline ext4 check clean'
+        if ($RecoveryDirectory) { Write-Log "Verified image: $targetDisk. To use the copy separately: wsl.exe --import-in-place archlinux-recovered `"$targetDisk`"" }
+        elseif ($RepairNix) {
+            $guest = @('-d',$arch,'-u','root','--exec')
+            Write-Log 'Starting Arch for the Nix database and store checks'
+            $db = Checked 'wsl.exe' ($guest + @('/usr/sbin/sqlite3','-readonly','/nix/var/nix/db/db.sqlite','PRAGMA integrity_check; PRAGMA foreign_key_check;'))
+            if ($db -ne 'ok') { throw "Nix database check failed: $db" }
+            $drv = '/nix/store/qf586mwg2cl2pmhx6z0n75b8dmf3ip2h-lint-extractors.drv'
+            $verify = $guest + @('/usr/sbin/nix','store','verify','--offline','--no-trust',$drv)
+            $probe = Invoke-Tool 'wsl.exe' $verify
+            if ($probe.Code -eq 1) {
+                Write-Log "Repairing the damaged derivation $drv"
+                Write-Log (Checked 'wsl.exe' ($guest + @('/usr/sbin/nix-store','--repair-path',$drv)))
+            } elseif ($probe.Code -ne 0) { throw "Nix could not verify the derivation: $($probe.Text)" }
+            Write-Log (Checked 'wsl.exe' $verify)
+            $test = Checked 'wsl.exe' ($guest + @('/usr/sbin/nix','eval','--offline','--expr','2 + 2'))
+            if (($test -split '\r?\n')[-1] -ne '4') { throw "Nix evaluation failed: $test" }
+            if (-not (Host-State $targetDisk).Safe) { throw 'Host headroom changed during the Nix checks' }
+            Write-Log 'PASS: Nix database and targeted store check completed; the project gate is a separate run'
+        } else { Write-Log 'You can now start archlinux with wsl.exe -d archlinux' }
+    } catch { $exitCode = 1; Write-Log "STOP: $($_.Exception.Message)" }
+}
+if ($ownsMutex) { $mutex.ReleaseMutex() }
+if ($mutex) { $mutex.Dispose() }
+exit $exitCode

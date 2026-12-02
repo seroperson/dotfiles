@@ -1,0 +1,81 @@
+# Elevated, unattended: everything after the offline check+trim. Stops at the first problem.
+# Log: D:\WSL\compact\compact-wsl.log (ends with "final:" or "STOP:")
+# 'Continue': Windows PowerShell turns native stderr into terminating errors under 'Stop'; every step checks explicitly
+$ErrorActionPreference = 'Continue'
+$env:WSL_UTF8 = 1
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$vhdx = 'D:\WSL\archlinux\ext4.vhdx'; $uuid = '584e7561-1c94-46e0-83aa-0f371edb2b90'
+$dir = 'D:\WSL\compact\custom'; $log = 'D:\WSL\compact\compact-wsl.log'
+$plan = "$dir\plan.txt"; $before = "$dir\hash-before.txt"; $after = "$dir\hash-after.txt"
+$h = @('sh', '/mnt/d/WSL/compact/custom/helper-steps.sh', $uuid, '/mnt/d/WSL/compact/compact-wsl.log')
+function W([string]$s) { $l = '{0:yyyy-MM-dd HH:mm:ss}  compact: {1}' -f (Get-Date), $s; Write-Host $l; Add-Content -Path $log -Value $l -Encoding UTF8 }
+function Attr { [int64]([regex]::Match(((fsutil file queryOptimizeMetadata $vhdx) -join "`n"), ':\s*(\d+)\s*\(0x').Groups[1].Value) }
+function Snap([string]$label) { W ("{0}: length {1:N1} GiB, attribute list {2:N0} B ({3:N0}%), D: free {4:N1} GiB" -f $label, ((Get-Item $vhdx).Length / 1GB), (Attr), (100 * (Attr) / 262144), ((Get-PSDrive D).Free / 1GB)) }
+function Running { (((wsl.exe -l --running -q) 2>$null | Out-String) -replace "`0", '').Trim() }
+function Detach {
+  $o = ((wsl.exe --unmount $vhdx 2>&1 | Out-String) -replace "`0", '').Trim(); W "wsl --unmount exit ${LASTEXITCODE}: $o"
+  wsl.exe --shutdown; Start-Sleep 3
+  if (Running) { throw "still running after wsl --shutdown: $(Running)" }
+  try { $f = [IO.File]::Open($vhdx, 'Open', 'Read', 'None'); $f.Close() } catch { throw "$vhdx is still open" }
+  W 'detached, WSL shut down, file not in use'
+}
+function Attach {
+  if ((Running) -match 'archlinux') { throw 'archlinux is running' }
+  Start-Process wsl.exe -ArgumentList '-d disk-helper -u root --exec sleep 86400' -WindowStyle Hidden; Start-Sleep 5
+  $o = ((wsl.exe --mount --vhd $vhdx --bare 2>&1 | Out-String) -replace "`0", '').Trim()
+  if ($LASTEXITCODE -ne 0) { throw "wsl --mount exit ${LASTEXITCODE}: $o" }
+  W 'attached bare to disk-helper'
+}
+function Helper([string[]]$a) { & wsl.exe -d disk-helper -u root --exec @h @a | ForEach-Object { Write-Host $_ }; if ($LASTEXITCODE -ne 0) { throw "helper step '$($a -join ' ')' failed" } }
+function Compact([string]$mode) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$dir\vhdx-compact.ps1" -Mode $mode | ForEach-Object { Write-Host $_ }; if ($LASTEXITCODE -ne 0) { throw "vhdx-compact -Mode $mode exit $LASTEXITCODE" } }
+function Compare-Hashes {
+  $a = @{}; foreach ($l in [IO.File]::ReadAllLines($before)) { $p = $l.Split(' '); $a[$p[0]] = $p[1] }
+  $n = 0; $bad = 0
+  foreach ($l in [IO.File]::ReadAllLines($after)) { $p = $l.Split(' '); $n++; if ($a[$p[0]] -ne $p[1]) { $bad++ } }
+  W "hash compare: before $($a.Count), after $n, mismatches $bad"
+  if ($bad -or $n -ne $a.Count -or $n -eq 0) { throw 'moved blocks do not match' }
+}
+
+$keepStopped = $false
+try {
+  W '=== finish: plan, hash, compact, verify'
+  Detach
+  Snap 'after check and trim'
+  Compact 'plan'
+  Compact 'clear'
+  Attach
+  W 'hashing every block that will move (through vhdmp, from disk-helper)'
+  Helper @('hash', '/mnt/d/WSL/compact/custom/plan.txt', '/mnt/d/WSL/compact/custom/hash-before.txt')
+  Detach
+  $keepStopped = $true   # from here on, a failure leaves archlinux stopped for inspection
+  W 'compacting'
+  $t0 = Get-Date
+  Compact 'execute'
+  W ('compaction took {0:N0} min' -f ((Get-Date) - $t0).TotalMinutes)
+  Compact 'check'
+  Snap 'after compact'
+  Attach
+  W 're-hashing moved blocks at their new place'
+  Helper @('hash', '/mnt/d/WSL/compact/custom/plan.txt', '/mnt/d/WSL/compact/custom/hash-after.txt')
+  Compare-Hashes
+  Helper @('post')
+  Detach
+  $keepStopped = $false
+  $o = (fsutil file optimizeMetadata $vhdx 2>&1) -join ' '
+  W "optimizeMetadata exit $LASTEXITCODE"
+  Snap 'after optimizeMetadata'
+} catch {
+  W ("FAILED: " + $_.Exception.Message)
+  if ($keepStopped) {
+    try { $null = wsl.exe --unmount $vhdx 2>&1 } catch {}
+    W 'STOP: archlinux stays stopped, the health task stays disabled; ask the user'
+    exit 1
+  }
+  # nothing was moved yet: make sure the disk is detached before archlinux starts again
+  $null = wsl.exe --unmount $vhdx 2>&1; wsl.exe --shutdown; Start-Sleep 3
+  W 'nothing was compacted; detached and restarting archlinux'
+}
+if (Test-Path 'D:\WSL\compact\task-was-enabled') { Enable-ScheduledTask -TaskName 'WSL disk health check' | Out-Null; Remove-Item 'D:\WSL\compact\task-was-enabled'; W "re-enabled 'WSL disk health check'" }
+$v = (& wsl.exe -d archlinux -u root --exec sh /mnt/d/WSL/compact/custom/verify.sh 2>&1 | Out-String) -replace "`0", ''
+W ('after start: ' + ($v.Trim() -replace '\s*\n\s*', ' | '))
+Snap 'final'

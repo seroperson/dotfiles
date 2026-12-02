@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+dev=$(findmnt -nro SOURCE --target /)
+test -b "$dev"
+if test -e /etc/arch-online-storage-id; then
+    test "$(cat /sys/class/block/$(basename "$(readlink -f "$dev")")/backend)" = "$(cat /etc/arch-online-storage-id)"
+    echo "The enrolled Arch root uses automatic online reclaim."
+    exit 0
+fi
+uuid=$(blkid -p -s UUID -o value "$dev")
+test "$uuid" = 584e7561-1c94-46e0-83aa-0f371edb2b90
+queue=/sys/class/block/$(basename "$(readlink -f "$dev")")/queue/discard_max_bytes
+test -w "$queue"
+echo 0 > "$queue"
+test "$(cat "$queue")" = 0
+echo "Arch root $dev retains discarded blocks"

@@ -1,0 +1,120 @@
+"""One 8 MiB destination at a time. Fixture CLI, strict source identity and full readback."""
+import ctypes,msvcrt,os,hashlib,struct,sys,time
+from ctypes import wintypes
+from array import array
+from pathlib import Path
+from native_kernel_backend import ioctl
+from vhdx_readonly import inspect,readat,M
+from storage_slots import SlotMap
+zero=bytes(M);zero64=bytes(65536);empty=hashlib.sha256(zero).digest()
+compressed_size=ctypes.windll.kernel32.GetCompressedFileSizeW
+compressed_size.argtypes=[wintypes.LPCWSTR,ctypes.POINTER(wintypes.DWORD)]
+compressed_size.restype=wintypes.DWORD
+def blank(path):
+    if path.stat().st_size!=8*M:return False
+    hi=wintypes.DWORD();lo=compressed_size(str(path),ctypes.byref(hi))
+    return lo==0 and hi.value==0
+def sparse_eof(f,n):
+    ioctl(f,0x900c4,b"")
+    size=ctypes.c_longlong(n);h=wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno()))
+    if not ctypes.windll.kernel32.SetFileInformationByHandle(h,6,ctypes.byref(size),8):raise ctypes.WinError()
+def publish(tmp,path):
+    if not ctypes.windll.kernel32.MoveFileExW(str(tmp),str(path),8):raise ctypes.WinError()
+class RollingCopy:
+    def __init__(self,src,table,digests,root):
+        disk=inspect(src)
+        if len(digests)!=disk.capacity//M*32 or len(table.entries)!=disk.capacity//M:raise IOError("geometry")
+        self.src=src;self.slots=disk.slots;self.root=root;self.digests=digests
+        self.order=array("I",[0])*len(table.entries)
+        for i,k in enumerate(table.entries):
+            self.order[k]=i
+            if not self.slots[i] and self.expected(i)!=empty:raise IOError("independent image disagrees with unmapped block")
+        self.ngroups=len(self.order)//8
+        if self.ngroups*8!=len(self.order):raise ValueError("partial group")
+    def expected(self,i):return self.digests[i*32:i*32+32]
+    def payload(self,i):return readat(self.src,self.slots[i],M) if self.slots[i] else zero
+    def check(self,data,indices):
+        if len(data)!=len(indices)*M:return False
+        return all(hashlib.sha256(memoryview(data)[j*M:(j+1)*M]).digest()==self.expected(i) for j,i in enumerate(indices))
+    def run(self,rollback=False,fail=None,release=True,limit=None,progress=None,start=0):
+        n=self.ngroups if limit is None else min(self.ngroups,limit)
+        sequence=reversed(range(start,n)) if rollback else range(start,n)
+        for g in sequence:
+            if progress:progress(g)
+            indices=self.order[g*8:g*8+8]
+            path=self.root/f"{g//256:03x}"/f"{g%256:02x}.bin"
+            if not any(self.slots[i] for i in indices):
+                if path.exists():
+                    if not blank(path) and not self.check(path.read_bytes(),indices):raise IOError(("zero member changed",g))
+                    if rollback:path.unlink()
+                elif not rollback:
+                    path.parent.mkdir(exist_ok=True)
+                    tmp=path.with_suffix(".pending")
+                    with tmp.open("w+b",buffering=0) as f:
+                        sparse_eof(f,8*M);ioctl(f,0x9c040,struct.pack("<H",1));os.fsync(f.fileno())
+                    if not blank(tmp):raise IOError("zero member allocation")
+                    publish(tmp,path)
+                continue
+            copied=path.read_bytes() if path.exists() else None
+            if copied is not None and not self.check(copied,indices):raise IOError(("failed destination checksum",g))
+            source=b"".join(self.payload(i) for i in indices)
+            source_ok=self.check(source,indices)
+            if rollback:
+                if not source_ok:
+                    if copied is None:raise IOError(("missing verified copy",g))
+                    for j,i in enumerate(indices):
+                        pos=self.slots[i]
+                        if not pos:continue
+                        part=memoryview(copied)[j*M:(j+1)*M]
+                        if hashlib.sha256(memoryview(source)[j*M:(j+1)*M]).digest()==self.expected(i):continue
+                        for sub in range(0,M,65536):
+                            buf=part[sub:sub+65536]
+                            if buf==zero[:65536]:ioctl(self.src,0x980c8,struct.pack("<qq",pos+sub,pos+sub+65536))
+                            else:
+                                self.src.seek(pos+sub)
+                                if self.src.write(buf)!=len(buf):raise IOError("short rollback write")
+                    os.fsync(self.src.fileno())
+                    if not self.check(b"".join(self.payload(i) for i in indices),indices):raise IOError("rollback readback")
+                    if fail=="reverse":os._exit(73)
+                path.unlink(missing_ok=True)
+                continue
+            if copied is None:
+                if not source_ok:raise IOError(("no verified original",g))
+                path.parent.mkdir(exist_ok=True)
+                tmp=path.with_suffix(".pending")
+                with tmp.open("w+b",buffering=0) as f:
+                    sparse_eof(f,8*M)
+                    span=None
+                    for off in range(0,8*M+65536,65536):
+                        present=off<8*M and not source.startswith(zero64,off)
+                        if present and span is None:span=off
+                        if not present and span is not None:
+                            f.seek(span)
+                            if f.write(memoryview(source)[span:off])!=off-span:raise IOError("short output")
+                            span=None
+                    ioctl(f,0x9c040,struct.pack("<H",1));os.fsync(f.fileno())
+                if not self.check(tmp.read_bytes(),indices):raise IOError("staging readback")
+                if fail=="pending" and g==2:os._exit(70)
+                publish(tmp,path)
+            if not self.check(path.read_bytes(),indices):raise IOError("published readback")
+            if fail=="before" and g==3:os._exit(71)
+            if not release:continue
+            pos=[self.slots[i] for i in indices if self.slots[i]]
+            if pos:
+                if any(a+M!=b for a,b in zip(pos,pos[1:])):raise IOError("source now discontinuous")
+                if fail=="partial" and g==5:
+                    ioctl(self.src,0x980c8,struct.pack("<qq",pos[0],pos[0]+65536));os.fsync(self.src.fileno());os._exit(74)
+                ioctl(self.src,0x980c8,struct.pack("<qq",pos[0],pos[-1]+M));os.fsync(self.src.fileno())
+            if fail=="after" and g==4:os._exit(72)
+if __name__=="__main__":
+    # Only generated fixtures can be changed by this validation entry point.
+    root=Path(sys.argv[1]).resolve(strict=True)
+    if root.parent!=Path("D:/") or not root.name.startswith("rolling-tib-fixture-"):raise ValueError(root)
+    ref=(root/"reference.bin").read_bytes();target=root/"members";target.mkdir(exist_ok=True)
+    path=root/"fixture.vhdx"
+    with path.open("r+b",buffering=0) as src:
+        disk=inspect(src)
+        if disk.capacity!=192*M:raise ValueError("fixture geometry")
+        table=SlotMap.from_source(disk.slots);disk_copy=RollingCopy(src,table,ref,target)
+        ioctl(src,0x900c4,b"")
+        disk_copy.run(sys.argv[2] in ("reverse","rollback"),sys.argv[2])

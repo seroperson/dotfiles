@@ -1,0 +1,47 @@
+"""One readback-verified NTFS maintenance batch while all WSL guests are off."""
+import importlib
+from pathlib import Path
+import shutil
+import sys
+import time
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from flex_placement import attr, k, open_handle, p, pack, stopped
+
+def main():
+    stopped()
+    if shutil.disk_usage(p.anchor).free < 10 * (1 << 30):
+        return
+    marker = Path(__file__).with_name("offline-no-progress.txt")
+    before = attr()
+    if not 160000 <= before < 180000:
+        return
+    if marker.is_file():
+        fields = marker.read_text().strip()
+        if fields.isdecimal() and abs(before-int(fields)) < 512 and time.time()-marker.stat().st_mtime < 6*3600:
+            return
+    # Packing alone can undo a transient increase without moving file data.
+    packed = pack()
+    if packed < 160000:
+        print("NTFS metadata packed to",packed)
+        return
+    stopped()
+    volume = open_handle(r"\\.\D:",0x80000000,3,0)
+    try:
+        direct = importlib.import_module("direct-layout")
+        moved, removed = direct.inspect(volume,p,True,64)
+        if not moved:
+            stopped()
+            moved, removed = importlib.import_module("adjacent-layout").pass_once(volume,p,True,64)
+        final = pack() if moved else packed
+        print("Offline NTFS maintenance:",moved,"verified moves,",removed,
+              "file extents removed; attribute list",before,"->",final)
+        if not moved or final > before:
+            marker.write_text(str(final))
+        elif marker.exists():
+            marker.unlink()
+    finally:
+        k.CloseHandle(volume)
+
+if __name__=="__main__":
+    main()
