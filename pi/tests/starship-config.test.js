@@ -26,7 +26,7 @@ beforeAll(() => {
 	packageRoot = join(fixture, "packages/@narumitw/pi-starship");
 	mkdirSync(archive);
 	mkdirSync(packageRoot, { recursive: true });
-	const packed = JSON.parse(run("npm", ["pack", "https://registry.npmjs.org/@narumitw/pi-starship/-/pi-starship-0.67.2.tgz", "--offline", "--ignore-scripts", "--json", "--pack-destination", archive]));
+	const packed = JSON.parse(run("npm", ["pack", "https://registry.npmjs.org/@narumitw/pi-starship/-/pi-starship-0.68.0.tgz", "--offline", "--ignore-scripts", "--json", "--pack-destination", archive]));
 	run("tar", ["-xzf", join(archive, packed[0].filename), "-C", packageRoot, "--strip-components=1"]);
 	symlinkSync(dependencies, join(fixture, "node_modules"), "dir");
 	const patch = fileURLToPath(new URL("../patches/@narumitw--pi-starship--managed-config.patch", import.meta.url));
@@ -40,14 +40,14 @@ afterAll(() => {
 
 mock.module("@earendil-works/pi-tui", () => {
 	const unused = () => { throw new Error("Configuration loading must not call Pi TUI"); };
-	return { backgroundAnsi: unused, foregroundAnsi: unused, visibleWidth: (text) => stripVTControlCharacters(text).length, sliceByColumn: unused, Key: {}, matchesKey: unused, truncateToWidth: unused, wrapTextWithAnsi: unused };
+	return { backgroundAnsi: unused, foregroundAnsi: unused, getCapabilities: () => ({ hyperlinks: false }), visibleWidth: (text) => stripVTControlCharacters(text).length, sliceByColumn: unused, Key: {}, matchesKey: unused, truncateToWidth: unused, wrapTextWithAnsi: unused };
 });
 mock.module("@earendil-works/pi-coding-agent", () => ({ withFileMutationQueue: async (_path, operation) => operation() }));
 mock.module("@narumitw/pi-tui-kit", () => ({ runCustomInteraction: async () => ({ kind: "completed", value: { kind: "selected", value: "apply" } }) }));
 
 for (const [entry, commandEntry] of [
 	["src/config.ts", "src/command-configuration.ts"],
-	["dist/chunks/chunk-VK26JO5L.ts", "dist/chunks/chunk-WZ2FWJHK.ts"],
+	["dist/chunks/chunk-4I2LLNPG.ts", "dist/chunks/chunk-M2TJDESG.ts"],
 ]) {
 	test.skipIf(!installed)(`${entry} reads managed config without permitting symlink writes`, async () => {
 		const config = await import(pathToFileURL(join(packageRoot, entry)).href);
@@ -160,7 +160,8 @@ test.skipIf(!installed)("quota publisher renders native lavender and mauve with 
 		const ctx = { hasUI: true, model: { provider: "zai" }, ui: {
 			setStatus: (key, value) => value === undefined ? statuses.delete(key) : statuses.set(key, value),
 		} };
-		await handlers.get("session_start")({}, ctx);
+		handlers.get("session_start")({}, ctx);
+		await new Promise((resolve) => setImmediate(resolve));
 		const ansi = await renderFooter(statuses);
 		expect(ansi).toContain("\x1b[38;2;17;17;27;48;2;180;190;254;1m 5h 1% ");
 		expect(ansi).toContain("\x1b[38;2;17;17;27;48;2;203;166;247;1m wk 73% ");

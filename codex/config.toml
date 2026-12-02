@@ -9,7 +9,7 @@ model = "gpt-6.2-astra"
 # auto-compact point as Claude Code's CLAUDE_CODE_AUTO_COMPACT_WINDOW
 model_context_window = 400000
 model_auto_compact_token_limit = 400000
-model_reasoning_effort = "xhigh"
+model_reasoning_effort = "high"
 
 # same server as the vibe-annotations entry in claude/mcp-browser.json; codex
 # takes streamable HTTP servers as a bare url, stdio ones as command + args.
@@ -20,6 +20,7 @@ url = "http://127.0.0.1:3846/mcp"
 
 [features]
 hooks = true
+view_image = false
 
 [projects."/home/seroperson/.dotfiles"]
 trust_level = "trusted"

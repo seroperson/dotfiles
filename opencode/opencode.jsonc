@@ -34,9 +34,8 @@
         "gpt-5.6-luna": { "limit": { "context": 400000 } },
         "gpt-6-luna": { "limit": { "context": 400000 } },
         "grok-4.7": { "limit": { "context": 400000 } },
-        "hungerg-free": { "limit": { "context": 400000 } },
         "hy4": { "limit": { "context": 400000 } },
-        "hy4-flash-free": { "limit": { "context": 400000 } },
+        "hy4-flash": { "limit": { "context": 400000 } },
         "hy4-preview": { "limit": { "context": 400000 } },
         "kimi-k3": { "limit": { "context": 400000 } },
         "kimi-k3.1-pro": { "limit": { "context": 400000 } },
@@ -51,14 +50,13 @@
         "qwen3.8-flash": { "limit": { "context": 400000 } },
         "qwen3.8-max": { "limit": { "context": 400000 } },
         "qwen4-max": { "limit": { "context": 400000 } },
-        "step-5-preview": { "limit": { "context": 400000 } }
+        "step-5": { "limit": { "context": 400000 } }
         // context-cap:end
       }
     },
     "opencode": {
       "models": {
         // context-cap:start opencode
-        "beam-free": { "limit": { "context": 400000 } },
         "claude-fable-5": { "limit": { "context": 400000 } },
         "claude-fable-5-1": { "limit": { "context": 400000 } },
         "claude-fable-5-2": { "limit": { "context": 400000 } },

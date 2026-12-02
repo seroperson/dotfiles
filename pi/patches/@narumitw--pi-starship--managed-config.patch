@@ -1,4 +1,4 @@
-pi-starship 0.67.1: read Home Manager configuration symlinks
+pi-starship 0.68.0: read Home Manager configuration symlinks
 
 Resolve the target only for loading; preserve the original settings path and
 strict snapshot checks so interactive writes cannot replace managed symlinks
@@ -23,8 +23,8 @@ Read-only reload resolves the current target before every concurrency check
      if (!snapshot.rawBytes?.equals(rawBytes)) throw new Error("Settings changed while being read; retry the operation");
      rawDocument = rawBytes.toString("utf8");
    } catch (error) {
---- a/dist/chunks/chunk-VK26JO5L.ts
-+++ b/dist/chunks/chunk-VK26JO5L.ts
+--- a/dist/chunks/chunk-4I2LLNPG.ts
++++ b/dist/chunks/chunk-4I2LLNPG.ts
 @@ -25,6 +25,7 @@
    mkdirSync,
    openSync,
@@ -33,7 +33,7 @@ Read-only reload resolves the current target before every concurrency check
    renameSync,
    rmSync,
    writeFileSync
-@@ -2120,7 +2121,7 @@
+@@ -2146,7 +2147,7 @@
    let snapshot;
    try {
      const rawBytes = readFileSync(settingsPath);
@@ -87,8 +87,8 @@ Read-only reload resolves the current target before every concurrency check
        if (!isCurrentOwner(owner) || activeRevisionChanged(options, revision)) return false;
        try {
          options.apply(fresh.loaded, ctx);
---- a/dist/chunks/chunk-WZ2FWJHK.ts
-+++ b/dist/chunks/chunk-WZ2FWJHK.ts
+--- a/dist/chunks/chunk-M2TJDESG.ts
++++ b/dist/chunks/chunk-M2TJDESG.ts
 @@ -12,6 +12,7 @@
  import {
    closeSync,
@@ -116,7 +116,7 @@ Read-only reload resolves the current target before every concurrency check
    } catch (error) {
      ctx.ui.notify(`Footer reload was blocked: ${safeError(error)}`, "error");
      return "stay";
-@@ -2154,7 +2158,7 @@
+@@ -2155,7 +2159,7 @@
        if (!isCurrentOwner(owner) || activeRevisionChanged(options, revision) || !sameLoadedDocument(previous, options.getLoaded()))
          return false;
 -      assertConfigDocumentUnchanged(options.settingsPath, disk);
