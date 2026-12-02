@@ -71,7 +71,7 @@ systemd-analyze --user verify "$stage"/units/*
 printf 'Save rollout directory: %s\n' "$stage"
 ```
 
-`units` is a Nix GC root. Keep the directory and current HM generation for rollback. Inspect **all six files** and existing drop-ins (`systemctl --user cat`); the bundle imports only the public backup module with the locked packages and Linux owner's home. Stop if private configuration customizes these jobs, there are unknown overrides, queued backup jobs (`systemctl --user list-jobs`), or active units.
+`units` is a Nix GC root. Keep the directory and current HM generation for rollback. Inspect **all six files** and existing drop-ins (`systemctl --user cat`). The bundle selects the unit files from the same impure `homeConfigurations.seroperson` used for a normal switch, including private backup exclusions; it does not build or activate the whole home. Compare the generated excludes with the intended policy. Stop for unknown overrides, queued backup jobs (`systemctl --user list-jobs`) or active units.
 
 Only with approval to replace the six fragments, in the **same Bash shell** on the inspected host:
 
@@ -80,7 +80,10 @@ units=({restic-backups-local,restic-check-local,wsl-backup-archive}.{service,tim
 live=$HOME/.config/systemd/user
 pause=$HOME/.local/state/wsl-backup.paused
 legacy=$live/restic-backups-local.service.d/95-tier-a-excludes.conf
-test -f "$pause" && test -f "$legacy" || exit 1
+test -f "$pause" || exit 1
+if [[ -e $legacy ]]; then
+  printf '%s  %s\n' 78e37106d2c4870df0eb4b3dcaf361647b92826259aff9b1b7964806d6b06ea9 "$legacy" | sha256sum -c -
+fi
 mkdir "$stage/before"
 for u in "${units[@]}"; do
   test "$(systemctl --user show -P ActiveState "$u")" = inactive
@@ -88,8 +91,7 @@ for u in "${units[@]}"; do
   cp -P -- "$live/$u" "$stage/before/$u"
 done
 for u in "${units[@]}"; do ln -sfnT "$stage/units/$u" "$live/$u"; done
-# Retire only the known ExecStart reset. Leave 90-owner-pause and timer enablement alone.
-mv -T "$legacy" "$stage/before/95-tier-a-excludes.conf"
+if [[ -e $legacy ]]; then mv -T "$legacy" "$stage/before/95-tier-a-excludes.conf"; fi
 systemctl --user daemon-reload
 for u in "${units[@]}"; do
   test "$(readlink -e "$(systemctl --user show -P FragmentPath "$u")")" = "$(readlink -e "$stage/units/$u")"
@@ -99,7 +101,7 @@ done
 test -f "$pause"
 ```
 
-Review the effective backup `ExecStart` (wrapper, **both** exclude files), no `SuccessExitStatus=3`, guarded pre/start commands and pause conditions. `~/.local/share/restic/exclude-patterns.tier-a` is the optional patterns file. Do **not** enable, start, restart or unpause anything to test this rollout. If verification fails, leave the marker in place. Roll back with the saved paths (also restore original links **before** a later normal HM switch):
+Review the effective backup `ExecStart` (wrapper, **both** exclude files), no `SuccessExitStatus=3`, guarded pre/start commands and pause conditions. `~/.local/share/restic/exclude-patterns.tier-a` is the optional patterns file. Do **not** enable, start, restart or unpause anything to test this rollout. If verification fails, leave the marker in place. For a **full rollback** to the preceding paused configuration, use the saved paths:
 
 ```bash
 test -f "$pause"
@@ -109,6 +111,8 @@ if [[ -e $stage/before/95-tier-a-excludes.conf ]]; then
 fi
 systemctl --user daemon-reload
 ```
+
+To return to normal Home Manager management instead, restore the six original HM links while paused, leave the obsolete `95-tier-a-excludes.conf` retired, then perform the reviewed normal switch. On this machine the original HM links and retired override are in `~/.local/state/restic-units.Z69CMXLY/before`.
 
 #### Destination enrollment, separate owner decision
 
@@ -124,4 +128,4 @@ systemctl --user daemon-reload
 
 3. Compare the authenticated repository ID to an independent trusted record (record it at new initialization). In `~/.config/restic/destination` put **one line**: `VOLUME-GUID REPOSITORY-ID WRITE-GIB` separated by single spaces (GUID in lowercase without braces, full 64 lowercase hex ID, positive integer GiB). Pin the GUID observed during independent media verification, not just a drive letter. Do not automatically re-pin on mismatch. Set the budget from an upper estimate of the initial included data **before the first run**, or the next changes/repack on a seeded repo, plus overhead and overlapping writes. Do not assume compression/deduplication saves space. Use an inventory or a separately authorized restic `backup --dry-run --no-cache --no-lock` with the same paths and exclusions; the latter walks the source, so schedule it deliberately. No measurements or suitable media means **stay paused**.
 4. All three writers require the configured budget **in addition to** a 24 GiB host reserve on D: or 1 GiB margin on a separately selected volume. Archive staging requires at least twice the apparent repository size plus 1 GiB above the reserve (conservative; the previous tar stays in place until publication). These checks admit work; they do not reserve blocks, enforce quotas or predict concurrent growth. Reassess after large changes and before reducing a budget. A local snapshot or tar still needs a separately verified independent copy.
-5. Only at a later, explicitly authorized time, test one backup, confirm its `wsl-home-complete` snapshot, and verify a sample restore to a fresh directory before relying on the schedule. Never infer success from an enabled timer. A restored guest must not blindly reuse source enrollment or older restored units. The fresh-distro launcher sets a second root-owned hold (`/etc/wsl-backup-recovery.paused`) so source files cannot re-enable jobs during recovery.
+5. Only at a later, explicitly authorized time, test one backup, confirm its `wsl-home-complete` snapshot, and verify a sample restore to a fresh directory before relying on the schedule. Once the sample restore passes, start the three already-enabled timers with `systemctl --user start restic-backups-local.timer restic-check-local.timer wsl-backup-archive.timer` and check their next runs with `systemctl --user list-timers`. Removing the pause alone does not start an inactive timer. Never infer success from an enabled timer. A restored guest must not blindly reuse source enrollment or older restored units. The fresh-distro launcher sets a second root-owned hold (`/etc/wsl-backup-recovery.paused`) so source files cannot re-enable jobs during recovery.
