@@ -38,14 +38,31 @@ switch-osx:
 # update flake inputs, then rebuild the Linux generation
 update-linux: update switch-linux
 
+# show whether this host has a local recovery payload without starting a backup
+backup-status:
+    #!/usr/bin/env bash
+    set -eu
+    if [[ -e ~/.local/state/wsl-backup.paused ]]; then echo 'Owner pause: yes'; else echo 'Owner pause: no'; fi
+    mountpoint -q /mnt/d || { echo 'D: is not mounted'; exit 1; }
+    repo=/mnt/d/wsl-backups/restic
+    archive=/mnt/d/wsl-backups/wsl-backup.tar
+    if [[ -s $repo/config ]]; then echo 'Restic repository present'; else echo 'No local restic repository'; fi
+    if [[ -s $archive ]]; then echo 'Portable archive present'; else echo 'No portable archive'; fi
+    [[ -s $repo/config || -s $archive ]] || { echo 'No local restore payload'; exit 1; }
+    echo 'Presence only: check snapshots and rehearse a restore on independent storage'
+
 # run the hourly restic backup now, in the foreground
 backup:
+    test ! -e "$HOME/.local/state/wsl-backup.paused" || { echo 'Backup is paused by owner' >&2; exit 1; }
     systemctl --user start --wait restic-backups-local.service
+    test "$(systemctl --user show -P ConditionResult restic-backups-local.service)" = yes
     journalctl --user -u restic-backups-local.service -n 20 --no-pager
 
 # repack the latest snapshot into D:\wsl-backups\wsl-backup.tar now
 backup-archive:
+    test ! -e "$HOME/.local/state/wsl-backup.paused" || { echo 'Backup is paused by owner' >&2; exit 1; }
     systemctl --user start --wait wsl-backup-archive.service
+    test "$(systemctl --user show -P ConditionResult wsl-backup-archive.service)" = yes
 
 # list restic snapshots
 backup-list:
