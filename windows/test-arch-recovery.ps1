@@ -6,11 +6,9 @@ function Expect-Error([scriptblock]$Action, [string]$Pattern) {
   throw "Expected refusal: $Pattern"
 }
 
-function wsl.exe {
-  if (($args -join ' ') -ne '--list --quiet') { throw 'Unexpected WSL mutation' }
-  $global:LASTEXITCODE = 0
-  $fixture.distros
-}
+function wsl.exe { throw 'Unexpected WSL invocation' }
+function Get-ChildItem { $fixture.distros }
+function Get-ItemProperty { process { [pscustomobject]@{ DistributionName = $_ } } }
 function wbadmin.exe { throw 'Unexpected image write' }
 function Register-ScheduledTask { throw 'Unexpected task registration' }
 function Get-ScheduledTask { $fixture.tasks }
@@ -32,7 +30,7 @@ function Get-Content($LiteralPath, [switch]$Raw) {
   throw "Unexpected read: $LiteralPath"
 }
 function Get-Item { [pscustomobject]@{ Length = 32 } }
-function Test-Path($LiteralPath, $PathType) { $PathType -eq 'Leaf' }
+function Test-Path($LiteralPath, $PathType) { $PathType -eq 'Leaf' -or ($LiteralPath -like 'HKCU:*' -and $fixture.distros.Count -gt 0) }
 function Get-FileHash { [pscustomobject]@{ Hash = 'fixture' } }
 
 $fixture = @{}

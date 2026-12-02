@@ -11,9 +11,11 @@ $taskName = 'Arch online storage'
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $pythonw = Join-Path (Split-Path -Parent $Python) 'pythonw.exe'
 
-$existing = @(wsl.exe --list --quiet | ForEach-Object { ($_ -replace "`0", '').Trim() })
-if ($LASTEXITCODE -ne 0) { throw 'Install WSL as the new Windows user before restoring' }
-if ('archlinux' -in $existing) { throw 'Refusing an existing archlinux registration; this is for a fresh Windows instance' }
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+if (Test-Path -LiteralPath $registry) {
+  $existing = @(Get-ChildItem -LiteralPath $registry | Get-ItemProperty | Where-Object DistributionName -eq 'archlinux')
+  if ($existing.Count) { throw 'Refusing an existing archlinux registration; this is for a fresh Windows instance' }
+}
 $tasks = @(Get-ScheduledTask -TaskPath '\')
 if ($taskName -in $tasks.TaskName) { throw 'Refusing an existing storage task' }
 if ($tasks | Where-Object { $_.TaskName -eq 'WSL disk health check' -and $_.State -ne 'Disabled' }) {
