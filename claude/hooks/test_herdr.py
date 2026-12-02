@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -19,6 +20,32 @@ codex = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(codex)
 FIRST = "11111111-1111-1111-1111-111111111111"
 SECOND = "22222222-2222-2222-2222-222222222222"
+
+
+class ClaudeResumeTests(unittest.TestCase):
+    def test_codex_mode_is_preserved_in_herdr_resume_command(self):
+        with tempfile.TemporaryDirectory() as directory, socket.socket(socket.AF_UNIX) as server:
+            sock = str(Path(directory) / "herdr.sock")
+            server.bind(sock)
+            server.listen()
+            server.settimeout(5)
+            env = os.environ | {"HERDR_ENV": "1", "HERDR_PANE_ID": "pane-1", "HERDR_SOCKET_PATH": sock}
+            env.pop("CURSOR_VERSION", None)
+            payload = json.dumps({"hook_event_name": "SessionStart", "session_id": FIRST, "source": "resume"})
+            for provider, expected in (("codex", ["claude", "--codex", "--resume", FIRST]), ("", None)):
+                with self.subTest(provider=provider), subprocess.Popen(
+                    ["sh", str(HOOKS / "herdr-agent-state.sh"), "session"],
+                    stdin=subprocess.PIPE, text=True, env=env | {"CLAUDE_CODE_USAGE_PROVIDER": provider},
+                ) as hook:
+                    hook.stdin.write(payload)
+                    hook.stdin.close()
+                    connection, _ = server.accept()
+                    with connection, connection.makefile() as reader:
+                        request = json.loads(reader.readline())
+                        self.assertEqual(request["method"], "pane.report_agent_session")
+                        self.assertGreater(request["params"]["seq"], 0)
+                        self.assertEqual(request["params"].get("resume_argv"), expected)
+                    self.assertEqual(hook.wait(timeout=5), 0)
 
 
 class SessionTests(unittest.TestCase):

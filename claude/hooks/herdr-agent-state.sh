@@ -77,6 +77,8 @@ if agent_session_id:
         params["agent_session_path"] = agent_session_path
     if session_start_source:
         params["session_start_source"] = session_start_source
+    if os.environ.get("CLAUDE_CODE_USAGE_PROVIDER") == "codex":
+        params["resume_argv"] = ["claude", "--codex", "--resume", agent_session_id]
     request = {
         "id": request_id,
         "method": "pane.report_agent_session",

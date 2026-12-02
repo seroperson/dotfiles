@@ -82,10 +82,14 @@ def leaves(node):
     return leaves(split["first"]) + leaves(split["second"])
 
 
-def resume_command(session):
+def resume_command(pane):
+    session = pane.get("agent_session") or {}
     agent, value = session.get("agent"), session.get("value")
     if not value:
         return None
+    resume = pane.get("agent_resume") or {}
+    if resume.get("agent") == agent and resume.get("source") == session.get("source") and resume.get("argv"):
+        return shlex.join(resume["argv"])
     value = shlex.quote(value)
     if agent == "claude":
         return f"claude --resume {value}"
@@ -208,6 +212,7 @@ def recover_session_metadata(saved, snapshot):
                     targets = [p for p in tab["panes"].values() if p.get("cwd") == candidates[0].get("cwd")]
                     if targets:
                         targets[0]["agent_session"] = candidates[0]["agent_session"]
+                        targets[0]["agent_resume"] = candidates[0].get("agent_resume")
                     break
 
 
@@ -228,7 +233,7 @@ def wait_for_prompt(pane_id):
 
 
 def fill_pane(pane_id, pane):
-    cmd = resume_command(pane["agent_session"]) if pane.get("agent_session") else None
+    cmd = resume_command(pane)
     if cmd:
         wait_for_prompt(pane_id)
         info = herdr("pane", "process-info", "--pane", pane_id)["result"]["process_info"]
@@ -255,7 +260,7 @@ def restore_existing_tab(current, tab, live, sessions, dry_run):
         if not matches:
             print(f"  = {describe(tab)} (existing tab occupied or layout changed)")
             continue
-        if not resume_command(session):
+        if not resume_command(pane):
             raise RuntimeError(f"cannot resume {session['agent']} in {describe(tab)}")
         target = assigned.get(session_key(session))
         if target not in matches:
@@ -300,7 +305,7 @@ def restore_tab(ws_id, tab, reuse_root):
 
 
 def describe(tab):
-    agents = [resume_command(p["agent_session"]) or f"<{p['agent_session'].get('agent')}: not resumable>"
+    agents = [resume_command(p) or f"<{p['agent_session'].get('agent')}: not resumable>"
               for p in tab["panes"].values() if p.get("agent_session")]
     return f"{tab.get('custom_name') or '(unnamed)'}" + (f"  [{'; '.join(agents)}]" if agents else "")
 
@@ -340,7 +345,7 @@ def main():
                 resumed += restore_existing_tab(current, tab, live, live_sessions, args.dry_run)
                 continue
             for pane in tab["panes"].values():
-                if pane.get("agent_session") and not resume_command(pane["agent_session"]):
+                if pane.get("agent_session") and not resume_command(pane):
                     sys.exit(f"cannot resume {describe(tab)}")
             if ws_id is None:
                 ws_id, reuse_root = resolve_workspace(ws, live["workspaces"], args.dry_run)

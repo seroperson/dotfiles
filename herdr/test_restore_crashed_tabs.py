@@ -14,6 +14,16 @@ spec.loader.exec_module(restore)
 
 
 class RestoreTests(unittest.TestCase):
+    def test_saved_resume_command_keeps_subscription_mode(self):
+        pane = {
+            "agent_session": {"source": "herdr:claude", "agent": "claude", "value": "session-id"},
+            "agent_resume": {"source": "herdr:claude", "agent": "claude",
+                             "argv": ["claude", "--codex", "--resume", "session-id"]},
+        }
+        self.assertEqual(restore.resume_command(pane), "claude --codex --resume session-id")
+        pane["agent_session"] = {"source": "herdr:codex", "agent": "codex", "value": "session-id"}
+        self.assertEqual(restore.resume_command(pane), "codex resume session-id")
+
     def test_nul_gap_before_server_restart(self):
         with TemporaryDirectory() as directory:
             log = Path(directory) / "server.log"

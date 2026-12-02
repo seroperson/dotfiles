@@ -160,6 +160,9 @@ function reportSession(sessionStartSource = "startup"): Promise<void> {
       seq: nextReportSeq(),
       session_start_source: sessionStartSource,
       ...sessionRef,
+      ...(process.env.CODEX_SUBSCRIPTION_URL && {
+        resume_argv: ["omp", "--codex", "--resume", currentAgentSessionPath ?? currentAgentSessionId],
+      }),
     },
   });
 }

@@ -127,6 +127,9 @@ function reportSession(sessionStartSource?: string): Promise<void> {
       seq: nextReportSeq(),
       session_start_source: sessionStartSource,
       ...sessionRef,
+      ...(process.env.CODEX_SUBSCRIPTION_URL && {
+        resume_argv: ["pi", "--codex", "--session", currentAgentSessionPath ?? currentAgentSessionId],
+      }),
     },
   });
 }
