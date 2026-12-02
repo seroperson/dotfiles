@@ -71,18 +71,18 @@ in
 
   omp = (mkBinary {
     pname = "omp";
-    version = "18.22.2";
+    version = "19.4.0";
     repository = "can1357/oh-my-pi";
     archive = false;
     libraries = [ pkgs.stdenv.cc.cc.lib ];
     assets = {
       x86_64-linux = {
         name = "omp-linux-x64";
-        hash = "sha256-gKaSxa25xxEkuxHne9fts8+Pu6tpgNsyBty2pMspBbU=";
+        hash = "sha256-LxxFX1wp00lgiXH7sPKxiOlIaJJP1EfvUQesQyCUY/U=";
       };
       aarch64-darwin = {
         name = "omp-darwin-arm64";
-        hash = "sha256-0CJT+fXhO6+ir2pqdzz3UxAZ03N5sHOiBLG+EouWFFg=";
+        hash = "sha256-Z7LM53S9NTxNQCpuoXEMowUGA/7uxgwqxUrUU1FL6mI=";
       };
     };
   }).overrideAttrs (old: lib.optionalAttrs isLinux {
@@ -122,18 +122,18 @@ in
 
   bladebro = mkBinary {
     pname = "bladebro";
-    version = "4.8.4";
+    version = "4.9.0";
     repository = "dondai44423/bladebro";
     archive = false;
     libraries = [ pkgs.stdenv.cc.cc.lib ];
     assets = {
       x86_64-linux = {
         name = "bladebro-linux-x86_64";
-        hash = "sha256-h0OdRjLxjSGvj+Ah0twGlXLhaIzvTah0oe6O+X9sQ2I=";
+        hash = "sha256-MzqOgpYc1kuskFSzzRV1/EDh/L5JuOGPx+Uc3uUTuCA=";
       };
       aarch64-darwin = {
         name = "bladebro-darwin-arm64";
-        hash = "sha256-2yX978I3FmDpGsolsbIa7hKKtIcidAcVsZW+zMoZ/Qg=";
+        hash = "sha256-uki71PyCOo9cr/RYtQE3yJufGyWAgl6OEpuUD+/BvdQ=";
       };
     };
   };
@@ -141,12 +141,12 @@ in
   # the real-browser lane needs bladebro beside the real Chrome, which lives on the Windows host
   bladebro-windows = (mkBinary {
     pname = "bladebro.exe";
-    version = "4.8.4";
+    version = "4.9.0";
     repository = "dondai44423/bladebro";
     archive = false;
     assets.x86_64-linux = {
       name = "bladebro-windows-x64.exe";
-      hash = "sha256-gv+c6QCoeijggT2igv733V2T8XySJ51CYq252OzA614=";
+      hash = "sha256-jS3yzwmC1tl3wkV2++Wmjz2uCroxZ6kOiHLUz0dGCp4=";
     };
   }).overrideAttrs (_: {
     meta.platforms = [ "x86_64-linux" ];
