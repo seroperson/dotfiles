@@ -1,0 +1,39 @@
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+set "tools=%SystemRoot%\System32"
+"%tools%\reg.exe" query HKLM\SYSTEM\CurrentControlSet\Control\MiniNT >nul 2>&1 || goto :notre
+if not exist "%tools%\wbadmin.exe" goto :notre
+set "media=%~d0"
+if not exist "%media%\WindowsImageBackup\@MACHINE@\" goto :wrong
+"%tools%\findstr.exe" /x /i /l /c:"@KIT@" "%media%\arch-recovery-media.id" >nul || goto :wrong
+echo Full Windows and Arch restore: @MACHINE@, version @VERSION@
+echo Image SOURCE: %media%. Windows chooses destination volumes; this can erase them.
+echo Disconnect unrelated drives. Verify replacement disks by identity and size, not drive letter.
+"%tools%\wbadmin.exe" get versions -backupTarget:%media% -machine:@MACHINE@ || goto :failed
+set "catalog=%TEMP%\arch-catalog-%RANDOM%-%RANDOM%.txt"
+"%tools%\wbadmin.exe" get items -version:@VERSION@ -backupTarget:%media% -machine:@MACHINE@ >"%catalog%" || goto :failed
+type "%catalog%"
+for %%G in (@VOL1@ @VOL2@ @EFI@) do (
+    "%tools%\findstr.exe" /i /l /c:"%%G" "%catalog%" >nul
+    if errorlevel 1 goto :failed
+)
+del "%catalog%"
+"%tools%\wbadmin.exe" get disks || goto :failed
+echo Check that the selected version supports bare-metal recovery and includes EFI, Windows and the Arch data volume.
+echo Continue ONLY on the intended replacement PC with compatible prepared destination disks.
+"%tools%\choice.exe" /c NY /m "Use the displayed image to replace the destination Windows and data volumes?"
+if errorlevel 3 goto :failed
+if not errorlevel 2 exit /b 1
+"%tools%\wbadmin.exe" start sysrecovery -version:@VERSION@ -backupTarget:%media% -machine:@MACHINE@ -restoreAllVolumes
+if not "%errorlevel%"=="0" goto :failed
+echo Recovery command completed. Boot the restored Windows and verify Arch before reconnecting production services.
+exit /b 0
+:notre
+echo No changes made. Run this file from a compatible Windows Recovery Environment command prompt, not from Windows.
+exit /b 1
+:wrong
+echo No changes made. Unlock the original backup volume and launch this file from its arch-recovery directory.
+exit /b 1
+:failed
+echo Recovery did not complete. Keep the image. Review the Windows error and destination layout; do not retry blindly.
+exit /b 1

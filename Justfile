@@ -39,6 +39,21 @@ switch-osx:
 # update flake inputs, then rebuild the Linux generation
 update-linux: update switch-linux
 
+# measure host image inputs, or count selected home files at idle I/O priority
+backup-size mode="host":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in
+      host) exec /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(wslpath -w "$PWD/windows/backup-arch-host.ps1")" -Measure ;;
+      home)
+        command=$(systemctl --user show -P ExecStart restic-backups-local.service)
+        [[ $command == *wsl-home-restic* && $command =~ --exclude-file=(/nix/store/[a-z0-9]+-exclude-patterns) ]] || { echo 'Unknown deployed backup policy' >&2; exit 1; }
+        files=("${BASH_REMATCH[1]}"); tier=$HOME/.local/share/restic/exclude-patterns.tier-a
+        if [[ -f $tier ]]; then files=("$tier" "${files[@]}"); fi
+        exec ionice -c3 nice -n19 python3 nix/backup/measure-home.py "$HOME" "${files[@]}" ;;
+      *) echo 'Choose host or home' >&2; exit 2 ;;
+    esac
+
 # show whether this host has a local recovery payload without starting a backup
 backup-status:
     #!/usr/bin/env bash
@@ -89,10 +104,10 @@ backup-host-kit destination:
     set -euo pipefail
     dest={{quote(destination)}}
     mkdir -- "$dest"
-    install -Dm644 windows/backup-arch-host.ps1 windows/restore-arch-enrollment.ps1 -t "$dest/windows"
-    install -Dm644 doc/wsl-recovery.md "$dest/doc/wsl-recovery.md"
-    for file in windows/{backup-arch-host,restore-arch-enrollment}.ps1 doc/wsl-recovery.md; do cmp "$file" "$dest/$file"; done
-    echo "Staged backup tools only: $dest"
+    files=(windows/{backup-arch-host,recovery-catalog,restore-arch-enrollment,restore-arch-migration,verify-restored-arch}.ps1 windows/Restore-{Arch.cmd,Full-PC.cmd.in} doc/wsl-recovery.md)
+    for file in "${files[@]}"; do install -Dm644 "$file" "$dest/$file"; cmp "$file" "$dest/$file"; done
+    sha256sum /usr/bin/bash /usr/local/libexec/arch-storage-queue.sh /home/seroperson/.dotfiles/flake.lock > "$dest/windows/guest-witnesses.sha256"
+    echo "Staged backup tools and guest witnesses, not a backup: $dest"
 
 # keep Win+Ctrl+Left/Right switching virtual desktops over games: AutoHotkey with UI Access at logon (UAC prompt to install)
 virtual-desktops:

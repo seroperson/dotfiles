@@ -19,7 +19,7 @@
 
 Configuration which I use for my daily development purposes.
 
-WSL: [disk latency and online mitigation](doc/wsl-disk-latency.md), [Windows script inventory](windows/inventory/README.md), and [backup and recovery](doc/wsl-recovery.md)
+WSL: [disk latency and online mitigation](doc/wsl-disk-latency.md), [performance experiments](doc/wsl-performance-experiments.md), [Windows script inventory](windows/inventory/README.md), [backup size](doc/wsl-backup-size.md), and [recovery launchers](doc/wsl-recovery.md)
 
 ## ✨ Features
 
