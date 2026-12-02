@@ -24,6 +24,7 @@ check:
     sh claude/hooks/herdr-tab-name.sh --test
     sh herdr/new-zcode-tab.sh --test
     bash windows/test-wsl-trim-guard.sh
+    python3 -B -m unittest discover -s windows/inventory -p 'test_*.py'
     sh zcode/hooks/herdr.sh --test
     claude/skills/god/herd --test
 
@@ -77,6 +78,10 @@ backup-list:
     [[ $(findmnt -n -o SOURCE -M "$mount") == "$letter":\\ ]] || { echo "$letter: is not mounted at $mount"; exit 1; }
     restic --no-lock --no-cache -r "$mount/wsl-backups/restic" \
       --password-file ~/.config/restic/password snapshots
+
+# compare recorded Windows automation with the native files without running them
+windows-scripts-status:
+    python3 -I -B windows/inventory/check.py
 
 # stage the cold backup entry points so Windows can run them with WSL stopped
 backup-host-kit destination:
