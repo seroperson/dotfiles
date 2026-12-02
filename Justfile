@@ -69,6 +69,17 @@ backup-list:
     restic -r /mnt/d/wsl-backups/restic \
       --password-file ~/.config/restic/password snapshots
 
+# stage the cold backup entry points so Windows can run them with WSL stopped
+backup-host-kit destination:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest={{quote(destination)}}
+    mkdir -- "$dest"
+    install -Dm644 windows/backup-arch-host.ps1 windows/restore-arch-enrollment.ps1 -t "$dest/windows"
+    install -Dm644 doc/wsl-recovery.md "$dest/doc/wsl-recovery.md"
+    for file in windows/{backup-arch-host,restore-arch-enrollment}.ps1 doc/wsl-recovery.md; do cmp "$file" "$dest/$file"; done
+    echo "Staged backup tools only: $dest"
+
 # keep Win+Ctrl+Left/Right switching virtual desktops over games: AutoHotkey with UI Access at logon (UAC prompt to install)
 virtual-desktops:
     /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w windows/virtual-desktops.ps1)"
