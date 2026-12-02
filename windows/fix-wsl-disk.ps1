@@ -1,5 +1,7 @@
 # Save work and finish jobs in every WSL distro before manual VHDX maintenance stops them
 param([string]$Path = 'D:\WSL\archlinux\ext4.vhdx')
+$layout = & (Join-Path $PSScriptRoot 'wsl-disk-layout.ps1') -Path $Path
+if ($layout -cne 'conventional') { throw 'Legacy VHDX maintenance refused: root storage is enrolled or unverified' }
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
   Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Path `"$Path`""

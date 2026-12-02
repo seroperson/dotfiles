@@ -81,6 +81,35 @@ printf 'sliced trim stops before the next discard when pressure rises\n'
   sweep 1M 8 "$cursor"
   [[ ! -e $cursor ]]
 )
+(
+  tree=$(mktemp -d)
+  trap 'find "$tree" -depth -delete' EXIT
+  id=arch-store-0123456789abcdef0123456789abcdef
+  mkdir -p "$tree/etc" "$tree/sys/class/block/nbd0"
+  [[ $(classify_guest_root '/dev/sdc ext4' "$tree") == conventional ]]
+  ! classify_guest_root 'overlay overlay' "$tree" || exit 1
+  ! classify_guest_root '/dev/nbd0 ext4' "$tree" 2>/dev/null || exit 1
+  echo "$id" > "$tree/etc/arch-online-storage-id"
+  ! classify_guest_root '/dev/sdc ext4' "$tree" || exit 1
+  echo wrong > "$tree/sys/class/block/nbd0/backend"
+  ! classify_guest_root '/dev/nbd0 ext4' "$tree" || exit 1
+  echo "$id" > "$tree/sys/class/block/nbd0/backend"
+  [[ $(classify_guest_root '/dev/nbd0 ext4' "$tree") == enrolled ]]
+
+  guest_disk_layout() { classify_guest_root '/dev/nbd0 ext4' "$tree"; }
+  conventional_host() { echo 'unexpected host query'; return 99; }
+  for mode in manual 'chunk 0' legacy-eligible scheduled; do
+    status=0
+    output=$(main $mode 2>&1) || status=$?
+    [[ $output == *'arch-online-reclaim'* && $output != *'unexpected host query'* ]]
+    if [[ $mode == scheduled ]]; then [[ $status == 0 ]]; else [[ $status == 1 ]]; fi
+  done
+  rm "$tree/etc/arch-online-storage-id"
+  ! main scheduled 2>/dev/null || exit 1
+  guest_disk_layout() { echo conventional; }
+  ! main check >/dev/null 2>&1 || exit 1
+)
+printf 'enrolled, partial and unverified layouts never reach conventional trim\n'
 if (( $# == 0 )); then exit 0; fi
 sudo() {
   [[ $# == 4 && $1 == -n && $2 == /usr/local/libexec/wsl-trim-guard && $3 == chunk ]] || return 2

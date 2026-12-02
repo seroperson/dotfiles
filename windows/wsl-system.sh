@@ -20,11 +20,18 @@ touched() { printf '%s\n' "${changed[@]}" | grep -q "$@"; }
 # docker and gitlab-runner are pacman packages a fresh distro may not have yet
 has_unit() { systemctl cat "$1" >/dev/null 2>&1; }
 
+windows=$(dirname "$(readlink -f "$0")")
+legacy_disk=false
+if /usr/bin/bash "$windows/wsl-trim-guard.sh" legacy-eligible; then
+  legacy_disk=true
+else
+  echo 'wsl-system: leaving root storage configuration and timers untouched' >&2
+fi
+
 install_trim_guard() {
-  local source
-  source=$(dirname "$(readlink -f "$0")")/wsl-trim-guard.sh
   install -d -o root -g root -m 0755 /usr/local/libexec
-  install -C -o root -g root -m 0755 "$source" /usr/local/libexec/wsl-trim-guard
+  install -C -o root -g root -m 0644 "$windows/wsl-disk-layout.ps1" /usr/local/libexec/wsl-disk-layout.ps1
+  install -C -o root -g root -m 0755 "$windows/wsl-trim-guard.sh" /usr/local/libexec/wsl-trim-guard
   put /etc/systemd/system/fstrim.service.d/override.conf <<'EOF'
 [Service]
 ExecStart=
@@ -33,6 +40,7 @@ EOF
 }
 
 if [ "$1" = --trim-guard-only ]; then
+  "$legacy_disk" || exit 1
   install_trim_guard
   systemctl daemon-reload
   exit
@@ -115,26 +123,27 @@ put /etc/systemd/system/nix-daemon.service.d/background.conf <<'EOF'
 Slice=system.slice
 EOF
 
-# systemd counts WSL as a container and fstrim skips containers, yet / here is a real ext4.vhdx
-for unit in fstrim.timer fstrim.service; do
-  put /etc/systemd/system/$unit.d/wsl.conf <<'EOF'
+if "$legacy_disk"; then
+  # systemd counts WSL as a container and fstrim skips containers, yet / here is a real ext4.vhdx
+  for unit in fstrim.timer fstrim.service; do
+    put /etc/systemd/system/$unit.d/wsl.conf <<'EOF'
 [Unit]
 ConditionVirtualization=
 EOF
-done
-# nothing caps Linux free space at D:'s, so deleted data must not hold D: space for a week;
-# three trims a day hand freed blocks back to Windows sooner (owner, 2026-11-20)
-rm -f /etc/systemd/system/fstrim.timer.d/daily.conf
-put /etc/systemd/system/fstrim.timer.d/thrice-daily.conf <<'EOF'
+  done
+  # nothing caps Linux free space at D:'s, so deleted data must not hold D: space for a week;
+  # three trims a day hand freed blocks back to Windows sooner (owner, 2026-11-20)
+  rm -f /etc/systemd/system/fstrim.timer.d/daily.conf
+  put /etc/systemd/system/fstrim.timer.d/thrice-daily.conf <<'EOF'
 [Timer]
 OnCalendar=
 OnCalendar=*-*-* 00,08,16:00:00
 EOF
-install_trim_guard
+  install_trim_guard
 
-# continuous discard would punch a hole per freed block into the vhdx, so the three-times-a-day fstrim batches it instead
-# WSL reads it at distro start, a change applies after `wsl --terminate archlinux`
-put /etc/wsl.conf <<'EOF'
+  # continuous discard would punch a hole per freed block into the vhdx, so the three-times-a-day fstrim batches it instead
+  # WSL reads it at distro start, a change applies after `wsl --terminate archlinux`
+  put /etc/wsl.conf <<'EOF'
 [boot]
 command="mount -o remount,nodiscard /"
 systemd=true
@@ -143,6 +152,7 @@ default=seroperson
 [interop]
 appendWindowsPath=false
 EOF
+fi
 
 private="$(dirname "$(readlink -f "$0")")/../private"
 
@@ -197,12 +207,14 @@ fi
 systemctl is-enabled --quiet earlyoom.service
 systemctl is-active --quiet earlyoom.service
 systemctl enable -q zram-swap.service
-if [[ -f /etc/systemd/system/arch-retain-blocks.service ]]; then
-  systemctl enable -q --now arch-retain-blocks.service
-  systemctl disable -q --now fstrim.timer
-else
-  systemctl enable -q --now fstrim.timer
-  touched fstrim.timer.d/ && systemctl restart fstrim.timer
+if "$legacy_disk"; then
+  if [[ -f /etc/systemd/system/arch-retain-blocks.service ]]; then
+    systemctl enable -q --now arch-retain-blocks.service
+    systemctl disable -q --now fstrim.timer
+  else
+    systemctl enable -q --now fstrim.timer
+    touched fstrim.timer.d/ && systemctl restart fstrim.timer
+  fi
 fi
 # the Arch WSL image masks it to spare WSLg's /tmp/.X11-unix, but guiApplications=false and /tmp sits on the vhdx
 systemctl unmask -q systemd-tmpfiles-clean.service

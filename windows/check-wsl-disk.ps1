@@ -2,9 +2,16 @@
 param([string]$Path = 'D:\WSL\archlinux\ext4.vhdx',
       [int]$WarnBytes = 180000, [int]$CriticalBytes = 200000, [int]$MinFreeGB = 30,
       [switch]$Notify, [switch]$DryRun, [switch]$Install, [string]$Log = 'D:\WSL\check-wsl-disk.log')
+$layout = & (Join-Path $PSScriptRoot 'wsl-disk-layout.ps1') -Path $Path
+if ($layout -ceq 'enrolled' -and -not $Install) {
+  $task = Get-ScheduledTask -TaskPath '\' -TaskName 'Arch online storage' -ErrorAction Stop
+  [pscustomobject]@{ ArchStorage = 'Segmented ext4'; StorageTask = $task.State; DFreeGiB = [math]::Round((Get-PSDrive D -ErrorAction Stop).Free / 1GB, 2) }
+  return
+}
+if ($layout -cne 'conventional') { throw 'Legacy VHDX maintenance refused: root storage is enrolled or unverified' }
 $TaskName = 'WSL disk health check'
 # bump on any change to Register-HealthTask
-$TaskVersion = 4
+$TaskVersion = 5
 
 function Toast([string]$title, [string]$body) {
   if (-not $Notify -or $DryRun) { return }
@@ -229,7 +236,7 @@ function Register-HealthTask {
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
-  $description = "Ten-minute/logon check of WSL disk NTFS metadata. Compacts online or while WSL is already stopped and alerts when critical. Log: $Log [v$TaskVersion]"
+  $description = "Ten-minute/logon check of the verified conventional Arch VHDX. Compacts online or while WSL is already stopped and alerts when critical. Log: $Log [v$TaskVersion]"
   Register-ScheduledTask -TaskName $TaskName -Description $description -Action $action -Trigger $triggers `
     -Settings $settings -Principal $principal -Force | Out-Null
   Write-Log "$(Stamp)  registered '$TaskName' [v$TaskVersion] to run $PSCommandPath"

@@ -1,6 +1,41 @@
 #!/usr/bin/bash
 set -u
 
+# Only the mounted root and its NBD backend establish guest ownership
+classify_guest_root() {
+  local mount=$1 tree=$2 owner dev marker
+  if [[ $mount =~ ^/dev/(nbd[0-9]+)\ ext4$ ]]; then
+    dev=${BASH_REMATCH[1]}
+    owner=$(cat "$tree/etc/arch-online-storage-id") &&
+      [[ $owner =~ ^arch-store-[0-9a-f]{32}$ && $(cat "$tree/sys/class/block/$dev/backend") == "$owner" ]] || return 1
+    echo enrolled
+  elif [[ $mount =~ ^/dev/sd[a-z]+\ ext4$ ]]; then
+    for marker in /etc/arch-online-storage-id /run/arch-storage /etc/systemd/system/arch-online-{reconnect.service,reclaim.service,reclaim.timer}; do
+      [[ ! -e $tree$marker && ! -L $tree$marker ]] || return 1
+    done
+    echo conventional
+  else
+    return 1
+  fi
+}
+
+guest_disk_layout() {
+  local mount
+  mount=$(/usr/bin/findmnt -nro SOURCE,FSTYPE -M /) && classify_guest_root "$mount" ''
+}
+
+conventional_host() (
+  local script=${1:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/wsl-disk-layout.ps1} winScript result
+  case $(/usr/bin/findmnt -no SOURCE,FSTYPE -M /mnt/d) in
+    'D:\ 9p'|'D:\ drvfs') ;;
+    *) return 1 ;;
+  esac
+  winScript=$(/usr/bin/wslpath -w "$script") || return 1
+  cd / || return 1
+  result=$(/usr/bin/timeout --kill-after=2s 15s /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
+    -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$winScript" -FromGuest) && [[ ${result%$'\r'} == conventional ]]
+)
+
 windows_pressure() (
   cd / || exit 1
   local query
@@ -56,25 +91,27 @@ POWERSHELL
 )
 
 pack_metadata() {
+  conventional_host || return 1
   local script
   script=$(/usr/bin/cat <<'POWERSHELL'
 $ErrorActionPreference = 'Stop'
 $name = 'WSL disk health check'
-$task = Get-ScheduledTask -TaskName $name
-if ($task.Description -notmatch '\[v(\d+)\]$' -or [int]$Matches[1] -lt 4 -or
-    $task.Actions.Arguments -notlike '*"D:\WSL\check-wsl-disk.ps1" -Notify') {
+$task = Get-ScheduledTask -TaskPath '\' -TaskName $name
+if ($task.Description -notmatch '\[v5\]$' -or @($task.Actions).Count -ne 1 -or
+    $task.Actions.Execute -ine "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -or
+    $task.Actions.Arguments -ine '-WindowStyle Hidden -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "D:\WSL\check-wsl-disk.ps1" -Notify') {
     throw 'Expected the installed online-safe WSL disk health task'
 }
-$started = (Get-ScheduledTaskInfo -TaskName $name).LastRunTime
+$started = (Get-ScheduledTaskInfo -TaskPath '\' -TaskName $name).LastRunTime
 $running = $task.State -eq 'Running'
 $watch = [IO.FileSystemWatcher]::new('D:\WSL', 'check-wsl-disk.log')
 try {
-    if (-not $running) { Start-ScheduledTask -TaskName $name }
+    if (-not $running) { Start-ScheduledTask -TaskPath '\' -TaskName $name }
     $deadline = (Get-Date).AddSeconds(45)
     do {
         $null = $watch.WaitForChanged([IO.WatcherChangeTypes]::Changed, 1000)
-        $info = Get-ScheduledTaskInfo -TaskName $name
-        if (($running -or $info.LastRunTime -gt $started) -and (Get-ScheduledTask -TaskName $name).State -eq 'Ready') {
+        $info = Get-ScheduledTaskInfo -TaskPath '\' -TaskName $name
+        if (($running -or $info.LastRunTime -gt $started) -and (Get-ScheduledTask -TaskPath '\' -TaskName $name).State -eq 'Ready') {
             exit $info.LastTaskResult
         }
     } while ((Get-Date) -lt $deadline)
@@ -174,6 +211,20 @@ sweep() {
 }
 
 main() {
+  local layout
+  layout=$(guest_disk_layout) || { echo 'wsl-trim-guard: unknown or partial guest root; refusing legacy maintenance' >&2; return 1; }
+  if [[ $layout == enrolled ]]; then
+    echo 'wsl-trim-guard: enrolled NBD root; arch-online-reclaim owns online reclaim (no legacy trim)' >&2
+    case "$#:${1-}" in
+      1:scheduled) return 0 ;;
+      1:check) /usr/bin/systemctl is-active --quiet arch-online-reconnect.service && /usr/bin/systemctl is-active --quiet arch-online-reclaim.timer; return $? ;;
+      *) return 1 ;;
+    esac
+  fi
+  if [[ ${1-} == legacy-eligible ]]; then
+    conventional_host "${2-}"; return $?
+  fi
+  conventional_host || { echo 'wsl-trim-guard: conventional Arch VHDX ownership not verified' >&2; return 1; }
   case "$#:${1-}" in
     1:check)
       guard

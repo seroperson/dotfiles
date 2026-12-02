@@ -1,5 +1,7 @@
 { config, pkgs, dotfilesDirectory, ... }:
-{
+let
+  legacyEligible = "/usr/bin/bash ${../windows/wsl-trim-guard.sh} legacy-eligible ${../windows/wsl-disk-layout.ps1}";
+in {
   home.packages = pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.earlyoom ];
 
   # run from the checkout, not the store, since it reads the untracked private/ next to it; sudo is NOPASSWD here
@@ -18,14 +20,13 @@
   home.activation.wslDiskHealth = pkgs.lib.mkIf pkgs.stdenv.isLinux (
     config.lib.dag.entryAfter [ "writeBoundary" ] ''
       win=/mnt/c/Windows/System32
-      if [ -x $win/schtasks.exe ] && [ -d /mnt/d/WSL ]; then
-        wslDiskChanged=
+      if [ -x $win/schtasks.exe ] && [ -d /mnt/d/WSL ] && ${legacyEligible}; then
         wslDiskCopy() {
           if ! ${pkgs.diffutils}/bin/cmp -s "$1" "/mnt/d/WSL/$2"; then
             run install -m644 "$1" "/mnt/d/WSL/$2"
-            wslDiskChanged=1
           fi
         }
+        wslDiskCopy ${../windows/wsl-disk-layout.ps1} wsl-disk-layout.ps1
         wslDiskCopy ${../windows/check-wsl-disk.ps1} check-wsl-disk.ps1
         wslDiskCopy ${../windows/fix-wsl-disk.ps1} fix-wsl-disk.ps1
         # Windows tools warn when started from a Linux working directory
@@ -33,9 +34,6 @@
         if ! $win/schtasks.exe /Query /TN 'WSL disk health check' >/dev/null 2>&1; then
           echo "WSL disk health check: the task is missing, accept the UAC prompt on Windows to register it"
           run $win/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'D:\WSL\check-wsl-disk.ps1' -Install
-        elif [ -n "$wslDiskChanged" ]; then
-          # the activation has no admin rights, the task's elevated run re-registers a changed definition
-          run $win/schtasks.exe /Run /TN 'WSL disk health check' >/dev/null
         fi
         cd - >/dev/null
       fi
@@ -47,13 +45,14 @@
   home.activation.wslconfig = pkgs.lib.mkIf pkgs.stdenv.isLinux (
     config.lib.dag.entryAfter [ "writeBoundary" ] ''
       cmd=/mnt/c/Windows/System32/cmd.exe
-      if [ -x $cmd ] && profile=$($cmd /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r') && [ -n "$profile" ]; then
-        dest="$(/usr/bin/wslpath "$profile")/.wslconfig"
-        # WSL creates swapFile but not its folder, and boots without swap if it is missing
-        run mkdir -p /mnt/d/WSL
-        if ! ${pkgs.diffutils}/bin/cmp -s ${../windows/wslconfig} "$dest"; then
-          run install -m644 ${../windows/wslconfig} "$dest"
-          echo "wslconfig: $dest updated, run 'wsl --shutdown' from Windows to apply it"
+      if [ -x $cmd ] && profile=$($cmd /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r') && [ -n "$profile" ] &&
+         profile=$(/usr/bin/wslpath -u "$profile") && [ -d "$profile" ]; then
+        dest="$profile/.wslconfig"
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+          ${pkgs.diffutils}/bin/cmp -s ${../windows/wslconfig} "$dest" || echo "wslconfig: preserving existing $dest"
+        elif [ -d /mnt/d/WSL ] && ${legacyEligible}; then
+          # The template puts swap and crash dumps on D:, so it is not a generic host default
+          run cp -nT ${../windows/wslconfig} "$dest"
         fi
       fi
     ''

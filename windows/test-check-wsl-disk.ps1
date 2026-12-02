@@ -14,7 +14,42 @@ function Parse([string]$name) {
 }
 
 $ast = Parse 'check-wsl-disk.ps1'
-$null = Parse 'fix-wsl-disk.ps1'
+$fixer = Parse 'fix-wsl-disk.ps1'
+$layout = Parse 'wsl-disk-layout.ps1'
+$layoutProbe = [scriptblock]::Create($layout.Extent.Text)
+& {
+  $data = 'D:\WSL\Arch-online-storage'
+  $recovery = Join-Path $env:LOCALAPPDATA 'WSL-Recovery\Arch-online-storage'
+  $id = 'arch-store-0123456789abcdef0123456789abcdef'
+  $registered = [pscustomobject]@{DistributionName='archlinux'; BasePath='\\?\D:\WSL\archlinux'; VhdFileName='ext4.vhdx'; Version=2}
+  function Get-ChildItem { $registered }
+  function Get-ItemProperty { process { $_ } }
+  function Get-Location { @{ProviderPath=$cwd} }
+  function Test-Path($LiteralPath) { $paths -contains $LiteralPath }
+  function Get-Content($LiteralPath) {
+    if ($LiteralPath -eq "$data\migration-id") { return $id }
+    if ($LiteralPath -eq "$data\ready.json" -and $readyJson) { return $readyJson }
+    throw 'missing enrollment marker'
+  }
+  function Get-ScheduledTask { if ($taskOnly) { [pscustomobject]@{TaskName='Arch online storage'} } }
+  function Refused($reason) {
+    $err = try { & $layoutProbe -FromGuest } catch { $_.Exception.Message }
+    Assert ($err -like "*$reason*") "Expected layout refusal '$reason'; got '$err'"
+  }
+  $cwd = '\\wsl.localhost\archlinux\'
+  $paths = @($env:LOCALAPPDATA, 'D:\WSL\archlinux\ext4.vhdx')
+  Assert ((& $layoutProbe -FromGuest) -ceq 'conventional') 'Expected registered conventional layout'
+  $cwd = '\\wsl.localhost\other'; Refused 'calling Arch'; $cwd = '\\wsl$\archlinux'
+  $registered.BasePath = 'C:\stale'; Refused 'registered'; $registered.BasePath = 'D:\WSL\archlinux'
+  $taskOnly = $true; Refused 'without its store'; $taskOnly = $false
+  $paths += $recovery; Refused 'missing enrollment'
+  $paths = @($paths -ne $recovery) + $data; Refused 'Incomplete'
+  $paths += $recovery; Refused 'missing enrollment'
+  $readyJson = '{"identity":"wrong"}'; Refused 'identity mismatch'
+  $readyJson = @{identity=$id} | ConvertTo-Json
+  Assert ((& $layoutProbe) -ceq 'enrolled') 'Expected enrolled layout'
+  'PASS layout decisions'
+}
 $calls = $ast.FindAll({
   param($node)
   $node -is [System.Management.Automation.Language.CommandAst] -and
@@ -42,7 +77,11 @@ $move = $ast.Find({
   $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-OfflinePass'
 }, $true)
 $source = $source.Replace($move.Extent.Text, 'function Invoke-OfflinePass { $script:trace.Add("move"); 1 }')
+$probeCall = '& (Join-Path $PSScriptRoot ''wsl-disk-layout.ps1'') -Path $Path'
+Assert ($source.Contains($probeCall)) 'Missing layout guard'
+$source = $source.Replace($probeCall, '$mockLayout')
 $checker = [scriptblock]::Create($source)
+$mockLayout = 'conventional'
 function Get-Volume { [pscustomobject]@{FileSystem='NTFS'; AllocationUnitSize=4096} }
 
 function wsl.exe {
@@ -83,6 +122,21 @@ function Register-ScheduledTask {
   $script:taskDescription = $args[[array]::IndexOf($args, '-Description') + 1]
 }
 
+# Test only the fixer preflight, never its elevation or maintenance code
+$fixerPreflight = $fixer.Extent.Text.Substring(0, $fixer.Extent.Text.IndexOf('$isAdmin =')).Replace($probeCall, '$mockLayout')
+Assert ($fixerPreflight -notmatch '(?m)^\s*(Start-Process|wsl|fsutil)\b') 'Unsafe fixer test boundary'
+& {
+  $mockLayout = 'enrolled'
+  function Get-ScheduledTask { @{State='Running'} }
+  function Get-PSDrive { @{Free=40GB} }
+  Assert ((& $checker -Path 'D:\isolated-test\ext4.vhdx' -Log '').ArchStorage -eq 'Segmented ext4') 'Expected status only'
+  $errorText = try { & $checker -Install } catch { $_.Exception.Message }
+  Assert ($errorText -like '*maintenance refused*') 'Expected installation refusal'
+  $errorText = try { & ([scriptblock]::Create($fixerPreflight)) } catch { $_.Exception.Message }
+  Assert ($errorText -like '*maintenance refused*') 'Expected refusal before fixer elevation'
+  'PASS enrolled entry points'
+}
+
 function Check([string]$name, [string]$status, [int]$statusCode, [string]$after,
                [string]$expectedMode, [bool]$critical, [switch]$DryRun) {
   $script:busy = [int]($name -eq "busy volume")
@@ -94,7 +148,7 @@ function Check([string]$name, [string]$status, [int]$statusCode, [string]$after,
   $script:measurements.Enqueue('Attribute list: 239520 (0x3a7a0)')
   if (-not $DryRun) { $script:measurements.Enqueue($after) }
   if ($name -eq 'early offline') { $script:measurements.Enqueue('Attribute list: 179968 (0x2bf00)') }
-  $script:taskDescription = if ($name -eq 'running') { 'previous task [v1]' } else { 'current task [v4]' }
+  $script:taskDescription = if ($name -eq 'running') { 'previous task [v1]' } else { 'current task [v5]' }
   $output = (& $checker -Path 'D:\isolated-test\ext4.vhdx' -Log '' -Notify -DryRun:$DryRun) -join "`n"
   Assert ($output.Contains($expectedMode)) "$name mode"
   Assert ($output.Contains('CRITICAL:') -eq $critical) "$name critical log"
@@ -106,7 +160,7 @@ function Check([string]$name, [string]$status, [int]$statusCode, [string]$after,
   if ($name -eq 'optimizer failure') { Assert ($output.Contains('ERROR: optimizer failed')) 'failures must be reported' }
   if ($name -eq 'running') {
     $expected += ',register'
-    Assert ($script:taskDescription.EndsWith('[v4]') -and
+    Assert ($script:taskDescription.EndsWith('[v5]') -and
       $script:taskDescription.Contains('while WSL is already stopped')) 'Task description and version'
     Assert (($script:taskAction -join ' ') -match ' -Notify$') 'Scheduled task notifications'
   }
