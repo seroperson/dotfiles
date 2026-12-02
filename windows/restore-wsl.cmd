@@ -61,15 +61,14 @@ EOF
   # Restored units may predate the guards in nix/backup.nix
   runuser -u "$RESTORE_USER" -- mkdir -p "$home/.local/state"
   runuser -u "$RESTORE_USER" -- touch "$home/.local/state/wsl-backup.paused"
+  touch /etc/wsl-backup-recovery.paused
   for unit in {restic-backups-local,restic-check-local,wsl-backup-archive}.{timer,service}; do
     dropin=/etc/systemd/user/$unit.d
     mkdir -p "$dropin"
     cat > "$dropin/99-restore-destination.conf" <<EOF
 [Unit]
 ConditionPathExists=!%h/.local/state/wsl-backup.paused
-ConditionPathIsMountPoint=/mnt/d
-ConditionFileNotEmpty=%h/.config/restic/password
-ConditionPathExists=/mnt/d/wsl-backups/restic/config
+ConditionPathExists=!/etc/wsl-backup-recovery.paused
 AssertPathExists=!%h/.config/systemd/user/restic-backups-local.service.d/95-tier-a-excludes.conf
 EOF
   done
@@ -95,6 +94,8 @@ checkpw)
   ;;
 restore)
   restore_home_snapshot "$repo" "$home" /
+  # Do not pass the repository password to package installation hooks.
+  unset RESTIC_PASSWORD
   test -f "$home/.dotfiles/flake.nix"
   if [ -n "${RESTORE_ARCHIVE:-}" ]; then rm -rf -- "$state/unpacked"; fi
   runuser -u "$RESTORE_USER" -- mkdir -p "$home/.local/state/nix/profiles"
@@ -215,7 +216,7 @@ try {
   Invoke-RecoveryStages
   Write-Host "Logical home recovery complete in $Distro. Home Manager was built, NOT activated." -ForegroundColor Green
   Write-Host "Review the restored checkout and its activation hooks (including Windows files/tasks), private modules and backup destination before manually running HOME_MANAGER_BACKUP_EXT=pre-restore ~/.local/state/wsl-restore/activation/activate in $Distro."
-  Write-Host 'Backups remain paused. Verify the mounted D: repository and password and retire any legacy 95-tier-a-excludes.conf before considering removal of ~/.local/state/wsl-backup.paused.'
+  Write-Host 'Backups remain paused. Install and inspect current guarded backup units, independently verify the destination, password, repository ID and write budget, and retire any legacy 95-tier-a-excludes.conf before considering removal of /etc/wsl-backup-recovery.paused and ~/.local/state/wsl-backup.paused.'
   Write-Host 'Windows settings, other filesystems, Docker volumes and machine services are not restored by this home backup.'
 } catch {
   Write-Host "`nLogical restore failed: $_" -ForegroundColor Red

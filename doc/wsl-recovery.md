@@ -55,6 +55,73 @@ Use the restic repository or portable tar plus the current `restore-wsl.cmd` and
 
 ### Provisioning the incremental jobs
 
-Leave `~/.local/state/wsl-backup.paused` in place until the owner chooses a destination and has enough room. Verify `findmnt -M /mnt/d` identifies the intended Windows volume. For an **existing** repository, recover its escrowed password into `~/.config/restic/password` with mode `0600` and use `restic --no-cache --no-lock -r /mnt/d/wsl-backups/restic --password-file ~/.config/restic/password snapshots` to check access. Do not generate a replacement password or initialize over it. For a deliberately **new** repository, provision and escrow a unique password first, then explicitly run `restic -r /mnt/d/wsl-backups/restic --password-file ~/.config/restic/password init` on the verified destination. Initialization and password generation are no longer activation side effects.
+**Deployment is not permission to back up.** Keep `~/.local/state/wsl-backup.paused` in place. `just backup-status` reports presence, not recoverability. An empty path is not permission to initialize D:. The single selection is `nix/backup/drive-letter` (one uppercase D–Z). The default **D is not independent** on this host. For example, only after identifying a separate sufficiently large physical Windows volume mounted as F:, set `printf 'F\n' > nix/backup/drive-letter` in the checkout, review and commit that choice, then generate/deploy the units below. Keep the deployed units and checkout used for `just` in sync. Never repoint `/mnt/d` or a subdirectory via a symlink/bind mount. There is no drive search or fallback. Backup preparation publishes the launcher next to the repo/archive on the selected volume; restore uses the payload next to the launcher, not a fixed drive letter.
 
-Review `~/.local/share/restic/exclude-patterns.tier-a`. Only once the updated units are installed, retire the obsolete `~/.config/systemd/user/restic-backups-local.service.d/95-tier-a-excludes.conf` and reload user units while still paused. `systemctl --user cat restic-backups-local.service` must show the generated backup wrapper, not the override. At a separately approved time, unpause, start one backup, confirm a `wsl-home-complete` snapshot and restore a sample to an empty directory before relying on the timers. Repository checks and successful timers are not substitutes for that restore.
+#### Unit-only rollout, while paused
+
+From a reviewed checkout, an owner can stage just the six backup unit fragments. No Home Manager activation, Windows script installation, timer activation or restic command is involved. In Bash, from the repo root:
+
+```bash
+set -euo pipefail
+umask 077
+stage=$(mktemp -d "$HOME/.local/state/restic-units.XXXXXXXX")
+nix --extra-experimental-features 'nix-command flakes' build --offline --impure \
+  -f nix/backup/units.nix --out-link "$stage/units"
+systemd-analyze --user verify "$stage"/units/*
+printf 'Save rollout directory: %s\n' "$stage"
+```
+
+`units` is a Nix GC root. Keep the directory and current HM generation for rollback. Inspect **all six files** and existing drop-ins (`systemctl --user cat`); the bundle imports only the public backup module with the locked packages and Linux owner's home. Stop if private configuration customizes these jobs, there are unknown overrides, queued backup jobs (`systemctl --user list-jobs`), or active units.
+
+Only with approval to replace the six fragments, in the **same Bash shell** on the inspected host:
+
+```bash
+units=({restic-backups-local,restic-check-local,wsl-backup-archive}.{service,timer})
+live=$HOME/.config/systemd/user
+pause=$HOME/.local/state/wsl-backup.paused
+legacy=$live/restic-backups-local.service.d/95-tier-a-excludes.conf
+test -f "$pause" && test -f "$legacy" || exit 1
+mkdir "$stage/before"
+for u in "${units[@]}"; do
+  test "$(systemctl --user show -P ActiveState "$u")" = inactive
+  test -L "$live/$u" && test -f "$stage/units/$u" || exit 1
+  cp -P -- "$live/$u" "$stage/before/$u"
+done
+for u in "${units[@]}"; do ln -sfnT "$stage/units/$u" "$live/$u"; done
+# Retire only the known ExecStart reset. Leave 90-owner-pause and timer enablement alone.
+mv -T "$legacy" "$stage/before/95-tier-a-excludes.conf"
+systemctl --user daemon-reload
+for u in "${units[@]}"; do
+  test "$(readlink -e "$(systemctl --user show -P FragmentPath "$u")")" = "$(readlink -e "$stage/units/$u")"
+  test "$(systemctl --user show -P ActiveState "$u")" = inactive
+  systemctl --user cat "$u"
+done
+test -f "$pause"
+```
+
+Review the effective backup `ExecStart` (wrapper, **both** exclude files), no `SuccessExitStatus=3`, guarded pre/start commands and pause conditions. `~/.local/share/restic/exclude-patterns.tier-a` is the optional patterns file. Do **not** enable, start, restart or unpause anything to test this rollout. If verification fails, leave the marker in place. Roll back with the saved paths (also restore original links **before** a later normal HM switch):
+
+```bash
+test -f "$pause"
+for u in "${units[@]}"; do ln -sfnT "$(readlink "$stage/before/$u")" "$live/$u"; done
+if [[ -e $stage/before/95-tier-a-excludes.conf ]]; then
+  mv -T "$stage/before/95-tier-a-excludes.conf" "$legacy"
+fi
+systemctl --user daemon-reload
+```
+
+#### Destination enrollment, separate owner decision
+
+1. On the intended, quiescent, adequately sized medium, run `letter=$(cat nix/backup/drive-letter); mount=/mnt/${letter,,}` in Bash. Check `findmnt -M "$mount"` shows the selected Windows drive root on `9p`/`drvfs`. From Windows PowerShell compare `Get-Partition -DriveLetter F | Get-Disk` (substitute the actual letter) against the C: **and** D: disks; independent media must not be either physical disk, a VHD backed by them, or a mapped alias. Read its volume GUID with `mountvol F:\ /L`. For an **existing** repository, recover the escrowed password into `~/.config/restic/password` (0600); never regenerate it or initialize over the repository. For a deliberately **new** repository only, provision/escrow a unique password and authorize `restic -r "$mount/wsl-backups/restic" --password-file ~/.config/restic/password init` separately. Do not initialize or run a first backup on a nearly full source drive.
+2. On the trusted repository these are read-only checks. Use `--no-lock` only with a **quiescent** repository. This also works at low space, without unpausing or running the daily service (which can forget and prune).
+
+   ```bash
+   r=(restic --no-cache --no-lock -r "$mount/wsl-backups/restic" --password-file "$HOME/.config/restic/password")
+   "${r[@]}" cat config | jq -er '.id'
+   "${r[@]}" snapshots
+   "${r[@]}" check
+   ```
+
+3. Compare the authenticated repository ID to an independent trusted record (record it at new initialization). In `~/.config/restic/destination` put **one line**: `VOLUME-GUID REPOSITORY-ID WRITE-GIB` separated by single spaces (GUID in lowercase without braces, full 64 lowercase hex ID, positive integer GiB). Pin the GUID observed during independent media verification, not just a drive letter. Do not automatically re-pin on mismatch. Set the budget from an upper estimate of the initial included data **before the first run**, or the next changes/repack on a seeded repo, plus overhead and overlapping writes. Do not assume compression/deduplication saves space. Use an inventory or a separately authorized restic `backup --dry-run --no-cache --no-lock` with the same paths and exclusions; the latter walks the source, so schedule it deliberately. No measurements or suitable media means **stay paused**.
+4. All three writers require the configured budget **in addition to** a 24 GiB host reserve on D: or 1 GiB margin on a separately selected volume. Archive staging requires at least twice the apparent repository size plus 1 GiB above the reserve (conservative; the previous tar stays in place until publication). These checks admit work; they do not reserve blocks, enforce quotas or predict concurrent growth. Reassess after large changes and before reducing a budget. A local snapshot or tar still needs a separately verified independent copy.
+5. Only at a later, explicitly authorized time, test one backup, confirm its `wsl-home-complete` snapshot, and verify a sample restore to a fresh directory before relying on the schedule. Never infer success from an enabled timer. A restored guest must not blindly reuse source enrollment or older restored units. The fresh-distro launcher sets a second root-owned hold (`/etc/wsl-backup-recovery.paused`) so source files cannot re-enable jobs during recovery.

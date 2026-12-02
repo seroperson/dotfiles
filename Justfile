@@ -43,9 +43,13 @@ backup-status:
     #!/usr/bin/env bash
     set -eu
     if [[ -e ~/.local/state/wsl-backup.paused ]]; then echo 'Owner pause: yes'; else echo 'Owner pause: no'; fi
-    mountpoint -q /mnt/d || { echo 'D: is not mounted'; exit 1; }
-    repo=/mnt/d/wsl-backups/restic
-    archive=/mnt/d/wsl-backups/wsl-backup.tar
+    letter=$(cat nix/backup/drive-letter); [[ $letter =~ ^[D-Z]$ ]]
+    mount=/mnt/${letter,,}
+    [[ $(findmnt -n -o SOURCE -M "$mount") == "$letter":\\ ]] || { echo "$letter: is not mounted at $mount"; exit 1; }
+    repo=$mount/wsl-backups/restic
+    archive=$mount/wsl-backups/wsl-backup.tar
+    df -h --output=source,avail,target "$mount"
+    if [[ -s ~/.config/restic/destination ]]; then echo 'Destination enrollment present (not verified)'; else echo 'No owner destination enrollment'; fi
     if [[ -s $repo/config ]]; then echo 'Restic repository present'; else echo 'No local restic repository'; fi
     if [[ -s $archive ]]; then echo 'Portable archive present'; else echo 'No portable archive'; fi
     [[ -s $repo/config || -s $archive ]] || { echo 'No local restore payload'; exit 1; }
@@ -58,7 +62,7 @@ backup:
     test "$(systemctl --user show -P ConditionResult restic-backups-local.service)" = yes
     journalctl --user -u restic-backups-local.service -n 20 --no-pager
 
-# repack the latest snapshot into D:\wsl-backups\wsl-backup.tar now
+# repack the latest snapshot into wsl-backup.tar on the selected drive now
 backup-archive:
     test ! -e "$HOME/.local/state/wsl-backup.paused" || { echo 'Backup is paused by owner' >&2; exit 1; }
     systemctl --user start --wait wsl-backup-archive.service
@@ -66,7 +70,12 @@ backup-archive:
 
 # list restic snapshots
 backup-list:
-    restic -r /mnt/d/wsl-backups/restic \
+    #!/usr/bin/env bash
+    set -eu
+    letter=$(cat nix/backup/drive-letter); [[ $letter =~ ^[D-Z]$ ]]
+    mount=/mnt/${letter,,}
+    [[ $(findmnt -n -o SOURCE -M "$mount") == "$letter":\\ ]] || { echo "$letter: is not mounted at $mount"; exit 1; }
+    restic --no-lock --no-cache -r "$mount/wsl-backups/restic" \
       --password-file ~/.config/restic/password snapshots
 
 # stage the cold backup entry points so Windows can run them with WSL stopped

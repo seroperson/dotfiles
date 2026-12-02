@@ -1,8 +1,10 @@
 { pkgs, homeDirectory, ... }:
 let
   home = pkgs.lib.removeSuffix "/" homeDirectory;
-  # /mnt/d, not the ext4 root: a repo inside the vhdx dies with the vhdx
-  repo = "/mnt/d/wsl-backups/restic";
+  letter = pkgs.lib.removeSuffix "\n" (builtins.readFile ./backup/drive-letter);
+  mount = assert builtins.match "[D-Z]" letter != null; "/mnt/${pkgs.lib.toLower letter}";
+  dir = "${mount}/wsl-backups";
+  repo = "${dir}/restic";
   passwordFile = "${home}/.config/restic/password";
   retention = [
     # Partial/legacy snapshots must not displace the last known complete one
@@ -14,6 +16,15 @@ let
     "--keep-monthly 12"
   ];
 
+  destinationCheck = pkgs.lib.getExe (pkgs.writeShellApplication {
+    name = "wsl-backup-destination";
+    runtimeInputs = [ pkgs.coreutils pkgs.util-linux pkgs.unstable.restic pkgs.jq ];
+    text = ''
+      set -- "$1" ${mount} ${letter} /mnt/c/Windows/System32/mountvol.exe
+      ${builtins.readFile ./backup/destination.sh}
+    '';
+  });
+
   homeBackupRestic = pkgs.writeShellApplication {
     name = "wsl-home-restic";
     runtimeInputs = [ pkgs.unstable.restic pkgs.jq ];
@@ -21,12 +32,12 @@ let
   };
 
   # a fresh repo keeps the archive encrypted with the same password
-  # staged on D: since a copy under ~/.cache grows the vhdx, which never shrinks
+  # staged on the destination since a copy under ~/.cache grows the vhdx, which never shrinks
   archiveScript = pkgs.writeShellApplication {
     name = "wsl-backup-archive";
     runtimeInputs = [ pkgs.unstable.restic pkgs.gnutar pkgs.coreutils pkgs.jq ];
     text = ''
-      set -- /mnt/d/wsl-backups ${pkgs.lib.escapeShellArg home}
+      set -- ${dir} ${pkgs.lib.escapeShellArg home}
       ${builtins.readFile ./backup/archive.sh}
     '';
   };
@@ -35,15 +46,15 @@ let
   # or automatically start jobs on a restored machine with no destination.
   notPaused = "!${home}/.local/state/wsl-backup.paused";
   backupTimer = {
-    ConditionPathIsMountPoint = "/mnt/d";
+    ConditionPathIsMountPoint = mount;
     ConditionFileNotEmpty = passwordFile;
-    ConditionPathExists = [ notPaused "${repo}/config" ];
+    ConditionPathExists = [ notPaused "${repo}/config" "${home}/.config/restic/destination" ];
   };
   backupUnit = {
     ConditionPathExists = notPaused;
-    AssertPathIsMountPoint = "/mnt/d";
+    AssertPathIsMountPoint = mount;
     AssertFileNotEmpty = passwordFile;
-    AssertPathExists = [ "${repo}/config" "!${legacyOverride}" ];
+    AssertPathExists = [ "${repo}/config" "${home}/.config/restic/destination" "!${legacyOverride}" ];
   };
   # This old local override clears the generated ExecStart. Fail closed until
   # the owner retires it; the optional patterns file is now consumed below.
@@ -72,10 +83,11 @@ in
       Service = {
         Type = "oneshot";
         Environment = [ "RESTIC_CACHE_DIR=%C/restic" ];
+        ExecStartPre = "${destinationCheck} write";
         # a prune after every hourly backup cost about as much CPU as the backup itself
         ExecStart = [
-          "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${passwordFile} --retry-lock 1h forget --prune ${pkgs.lib.concatStringsSep " " retention}"
           "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${passwordFile} --retry-lock 1h check"
+          "${pkgs.lib.getExe pkgs.unstable.restic} -r ${repo} --password-file ${passwordFile} --retry-lock 1h forget --prune --host %H --path ${home} ${pkgs.lib.concatStringsSep " " retention}"
         ];
         MemoryHigh = "2G";
       };
@@ -86,6 +98,7 @@ in
       Unit = backupUnit // { Description = "Pack the latest restic snapshot into wsl-backup.tar"; };
       Service = {
         Type = "oneshot";
+        ExecStartPre = "${destinationCheck} archive";
         ExecStart = pkgs.lib.getExe archiveScript;
         MemoryHigh = "2G";
       };
@@ -128,6 +141,7 @@ in
       # carries it along with what lives outside $HOME
       backupPrepareCommand = ''
         set -euo pipefail
+        ${destinationCheck} write
         tier=${home}/.local/share/restic/exclude-patterns.tier-a
         if [[ -e "$tier" || -L "$tier" ]]; then
           cp "$tier" "$RUNTIME_DIRECTORY/tier-a-excludes"
@@ -140,15 +154,15 @@ in
         /usr/bin/pacman -Slq | sort -u > "$RUNTIME_DIRECTORY/available"
         comm -12 "$RUNTIME_DIRECTORY/explicit" "$RUNTIME_DIRECTORY/available" > "$state/pacman-native.txt"
         comm -23 "$RUNTIME_DIRECTORY/explicit" "$RUNTIME_DIRECTORY/available" > "$state/pacman-foreign.txt"
-        install -m644 ${../windows/restore-wsl.cmd} /mnt/d/wsl-backups/restore-wsl.cmd
+        install -m644 ${../windows/restore-wsl.cmd} ${dir}/restore-wsl.cmd
         profile=$(/mnt/c/Windows/System32/cmd.exe /c 'echo %USERPROFILE%' | tr -d '\r')
         [[ -n "$profile" ]]
         profile=$(/usr/bin/wslpath "$profile")
         [[ -d "$profile" ]]
         if [[ -e "$profile/.wslconfig" ]]; then
-          install -m644 "$profile/.wslconfig" /mnt/d/wsl-backups/wslconfig
+          install -m644 "$profile/.wslconfig" ${dir}/wslconfig
         else
-          : > /mnt/d/wsl-backups/wslconfig
+          : > ${dir}/wslconfig
         fi
       '';
 
