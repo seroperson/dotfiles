@@ -2,6 +2,8 @@
 
 **Pick the recovery you need.** The hourly restic snapshot is a selective backup of the Linux home. `windows/restore-wsl.cmd` rebuilds a conventional distro from it. Neither that snapshot, `wsl --export --vhd`, the registered `ext4.vhdx`, nor `original-offline.vhdx` is a backup of this enrolled installation. For the guest, its services, and everything on the two Windows source volumes, make a separate cold host image.
 
+For Windows automation paths, excluded legacy tools, and read-only source drift checks, see the [Windows automation inventory](../windows/inventory/README.md). Its source copies are not a backup of the enrolled store.
+
 ## What must travel together
 
 | Location on the source | What depends on it |

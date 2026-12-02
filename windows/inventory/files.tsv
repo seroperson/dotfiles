@@ -1,0 +1,72 @@
+role	windows_path	repo_path	bytes	sha256
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\adjacent-layout.py	-	4328	4db78d24bd64958d4d28f4953105f7345904f8b4dc07295618bcc4828e7dc162
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\auto-reclaim.ps1	-	2818	be81fae00d49301e9059f6c24811ef53dc32c8e2c05e8a22dc3e1d5806c9d37b
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\boot-maintenance.py	-	1490	af66642fa4f59b1af37da6707964d37de965184974647cc14c61abefe28af14e
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\build_headroom.py	-	5294	d765c9b3daf5c8a8a71d99c08cef583927bee6f8a9d1701931e1b0f572f8ca73
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\check-wsl-disk.ps1	-	21290	c3191037ea374f857e42747f3916c681459150977480a5405c4f15385690a220
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\direct-layout.py	-	4908	4c31398bb9222deb529f520af9312b8bea75a089f3c69eac58a642139b6a1719
+disabled-launcher	C:\Program Files\Arch WSL Disk Maintenance\DiskCheck.cs	windows/inventory/sources/legacy-launcher/DiskCheck.cs	5764	30edfee95afc83c9f59a0266054a1f977a500308394d772e0aa338b5d7d9c843
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\flex_placement.py	-	5160	4a251b64156d786b660ded2fcdf4ec63f5df4b9de5c7d4a0281d1d945e633a8f
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\flex_zones.py	-	1459	e55da9f691483e6835c86bdf76d0bcc0857740b74bb18b6abd841a20dc2f40b1
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\keep-offline-headroom.py	-	1650	ece2be1f1fa6f3b4422760641f47eb0398db472451e1ca661408e859b2697947
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\mapped_gaps.py	-	1836	f38687340f0c12347db73de7e977d3f302d746e6ae02a4e782ebc6e20a02883c
+disabled-legacy	C:\Program Files\Arch WSL Disk Maintenance\ntfs_layout.py	windows/inventory/sources/legacy-diagnostics/ntfs_layout.py	930	2f17b5378a07069470a0affb188edc96efcaaf9d6e6ce004b404b9833b171d4c
+startup	C:\Program Files\virtual-desktops\virtual-desktops.ahk	windows/inventory/sources/virtual-desktops/virtual-desktops.ahk	1580	ed1bdce073be990e21cdc90a887aa36c1f1086c2478a40083d1bb35bd8933aaf
+boot-reconfiguration	C:\switch-boot.ps1	-	5167	24f67e8954db863889729af5b53b0470cff5720e48bbf99c290079be30d44c03
+unregistered-bridge	C:\Users\pc\.claude\chrome\chrome-native-host.bat	windows/inventory/sources/claude-chrome/chrome-native-host.bat	195	e343c553c75f7550158c93da063b6e4fca125cbe22d90682164451c3f686878b
+existing-config	C:\Users\pc\.wslconfig	windows/wslconfig	502	f32c4a64a2ca00ffe94319625473f653b5b6f4ae0a77294f03fabbf55b856997
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\arch-offline-transfer.py	-	7388	a8db25bd4c679614442acde058feca70fe0899aee8c1fc292cff8d09a1492789
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\arch_storage_supervisor.py	windows/inventory/sources/runtime/arch_storage_supervisor.py	1767	37a21078f0238414890ae340d1fdc635b7b6d20fe4fc85f5cf86468504dd16d8
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\install-guest-storage.sh	-	1910	ff147852a08b4ae5f5021543d2c1dcfe741d00a709c1ec48e406080b993595d9
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\native_kernel_backend.py	windows/inventory/sources/runtime/native_kernel_backend.py	16541	84518ac67584d28ec85b569328fb56419cc226a8939a1012ad5fbec63ac650fe
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\parked_source.py	-	2278	2dc10da4c548430adcd994687950aadae58824ef7adcbd2de9fe07f24ab865c9
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\read-interrupted-migration.py	-	4315	c5ef09c6aae63e6ec840ed72ba45a26aec925a7cbe797966fcfe89c972d42f4e
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\rolling_members.py	-	7924	2350e2eeed5f902db4baebc7629c7c74367a0438b8d47b669f8a1fd0c25c2c0d
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\storage_dirty_map.py	windows/inventory/sources/runtime/storage_dirty_map.py	1358	07ede66833cc90b51c804f5153262fb868a57f98ac748e39b35a3a271a5b2d25
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\storage_member.py	windows/inventory/sources/runtime/storage_member.py	6747	6ddf811fd8ece81f26aa499e3bebdbe11ee299aecf3eff2ca3795fc0b6b34ce2
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\storage_slots.py	windows/inventory/sources/runtime/storage_slots.py	1559	9c186a11abf23dba0788a56a4eef8d04c01b20eea58d26be7feca387c63d4003
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\storage_trim_hints.py	windows/inventory/sources/runtime/storage_trim_hints.py	3326	e71251cdb5953a20ff529e9d00145973e41e1cd8654e06d78986d45e67e5319f
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\vhdx_readonly.py	-	4275	9213a8b26bbb1d61d6ee0f84bd1647643f8ed27ec224bc6531c0ea7a91ce2af5
+task-runtime-offline	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\windows_storage_handles.py	-	976	a196222c4fd28cb4172f207ba14d54d779b9a4aae43d23650c9483828a891038
+task-runtime	C:\Users\pc\AppData\Local\WSL-Recovery\Arch-online-storage\runtime\wsl_block_service.py	windows/inventory/sources/runtime/wsl_block_service.py	7619	9f2e946731fe0dddf64ef483985347f488b00d043ce5563b869b9945eb969907
+retired-repair	C:\Users\pc\AppData\Local\WSL-Recovery\Repair-ArchWSL.ps1	-	14625	c69239fe0227485f5b4e4b0dc8d33f64d9b068f712a67b82fe75988aafcb1156
+manual-desktop	C:\Users\pc\Desktop\disable-updates.cmd	windows/inventory/sources/desktop/disable-updates.cmd	214	cd344880e386b8eb28f9a6516d753e61657a74f07e3be61949e0873eb704afb6
+manual-desktop	C:\Users\pc\Desktop\restore-updates.cmd	windows/inventory/sources/desktop/restore-updates.cmd	214	b36a7ed60b65cf7667112fb712cdfdd1931a895f328f85f76922fb11072dd234
+manual-desktop	C:\Users\pc\Desktop\toggle-reduced-motion.bat	windows/inventory/sources/desktop/toggle-reduced-motion.bat	1805	4877dfccdcf27164ff23c5031bc3ff5ffe705c439c2010a2d29b88ed7771bdbd
+manual-policy	C:\Users\pc\update-control\disable-updates.ps1	windows/inventory/sources/update-control/disable-updates.ps1	2842	9b8fd7c1a4b3deaaddfdc8b3cd7ead771eb3a2b8e16d878cf87f1aa0f398cb65
+manual-policy	C:\Users\pc\update-control\restore-updates.ps1	windows/inventory/sources/update-control/restore-updates.ps1	2135	885424a2908c53ffe344393d6ee6858ef870ee219f9712e3bcc7f8c11542bfb7
+restore-media	D:\wsl-backups\restore-wsl.cmd	windows/restore-wsl.cmd	10001	9fc8abd80bd1ca183bb07c2c5e2940f1877f22e5d3aee37c9614029bf7632049
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\arch-offline-transfer.py	-	7388	a8db25bd4c679614442acde058feca70fe0899aee8c1fc292cff8d09a1492789
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\arch_storage_supervisor.py	windows/inventory/sources/runtime/arch_storage_supervisor.py	1767	37a21078f0238414890ae340d1fdc635b7b6d20fe4fc85f5cf86468504dd16d8
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\install-guest-storage.sh	-	1910	ff147852a08b4ae5f5021543d2c1dcfe741d00a709c1ec48e406080b993595d9
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\native_kernel_backend.py	windows/inventory/sources/runtime/native_kernel_backend.py	16541	84518ac67584d28ec85b569328fb56419cc226a8939a1012ad5fbec63ac650fe
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\parked_source.py	-	2278	2dc10da4c548430adcd994687950aadae58824ef7adcbd2de9fe07f24ab865c9
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\read-interrupted-migration.py	-	4315	c5ef09c6aae63e6ec840ed72ba45a26aec925a7cbe797966fcfe89c972d42f4e
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\rolling_members.py	-	7924	2350e2eeed5f902db4baebc7629c7c74367a0438b8d47b669f8a1fd0c25c2c0d
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\storage_dirty_map.py	windows/inventory/sources/runtime/storage_dirty_map.py	1358	07ede66833cc90b51c804f5153262fb868a57f98ac748e39b35a3a271a5b2d25
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\storage_member.py	windows/inventory/sources/runtime/storage_member.py	6747	6ddf811fd8ece81f26aa499e3bebdbe11ee299aecf3eff2ca3795fc0b6b34ce2
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\storage_slots.py	windows/inventory/sources/runtime/storage_slots.py	1559	9c186a11abf23dba0788a56a4eef8d04c01b20eea58d26be7feca387c63d4003
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\storage_trim_hints.py	windows/inventory/sources/runtime/storage_trim_hints.py	3326	e71251cdb5953a20ff529e9d00145973e41e1cd8654e06d78986d45e67e5319f
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\vhdx_readonly.py	-	4275	9213a8b26bbb1d61d6ee0f84bd1647643f8ed27ec224bc6531c0ea7a91ce2af5
+recovery-mirror-offline	D:\WSL\Arch-online-storage\recovery\runtime\windows_storage_handles.py	-	976	a196222c4fd28cb4172f207ba14d54d779b9a4aae43d23650c9483828a891038
+recovery-mirror	D:\WSL\Arch-online-storage\recovery\runtime\wsl_block_service.py	windows/inventory/sources/runtime/wsl_block_service.py	7619	9f2e946731fe0dddf64ef483985347f488b00d043ce5563b869b9945eb969907
+guarded-disk-script	D:\WSL\check-wsl-disk.ps1	windows/check-wsl-disk.ps1	16676	8c3a22be646d5003c107b22b492ed293f030b76c54c5ad377bdc8697b849096d
+lab	D:\WSL\compact\compact-wsl.ps1	-	11841	6f9f3a24f5f28c28cdf57052fd8ca5578c040b56b0f68a8528d8ec79f8ba044b
+lab	D:\WSL\compact\custom\elevated-attach.ps1	-	1164	b36c51ea96b4b3ece27770ec0a98a97c26008920b2b212426eb4dc4e0f1a86fd
+lab	D:\WSL\compact\custom\elevated-stop.ps1	-	884	313c050492e9e67dc4ed3c9025798965bf8243f92a3ebe306cc094aaaad98610
+lab	D:\WSL\compact\custom\finish.ps1	-	4832	a141372d6084f27047725155636a428c7e0081e33df0e1a330bf782650ed4494
+lab	D:\WSL\compact\custom\helper-steps.sh	-	2280	08fbfc43bb5bb80d4b21b8c89b1570f5e6bb76736a798663f4124affb53ebf03
+lab	D:\WSL\compact\custom\NtfsHelpers.cs	-	2474	69677f13b42886f5de01953d0d36da41c37c39d9ec6886a21ff4b25873f5ebc0
+lab	D:\WSL\compact\custom\pre-stop.sh	-	672	f4119dc890c5a3055902509387dfa4173c16dc734c6a8f7e5f4c733331e546ee
+lab	D:\WSL\compact\custom\sliced-trim.ps1	-	1360	01b673de1c8c970acefdd3dff8f12268fb93ad6cc735595e51e49b4423144de9
+lab	D:\WSL\compact\custom\verify.sh	-	773	6e3807a7407989861db8da3e40cdb3084cd264432db984c352861f3e02bd1813
+lab	D:\WSL\compact\custom\vhdx-compact.ps1	-	2571	e7a29ecab5f418a16a9cc5ce7bd17131a4baa86c4901eeebde4f51a52670373a
+lab	D:\WSL\compact\custom\VhdxCompact.cs	-	9235	bc037e142d68fc95785a809904fa7948823bbb6c708cf36f6721788a24ac3db5
+lab	D:\WSL\compact\custom\VhdxMerge.cs	-	13497	93b38bf19892f14cfc7b109b5459b76e616df978d1dd6f23bf201687a243ef05
+lab	D:\WSL\compact\helper-check.sh	-	1709	25434492c496a115514a76c8fcc6c64c6748118ff20bce0e772d77a538d9df62
+lab	D:\WSL\compact\space-measurement\measure-offline-arch-free.py	-	4257	d66434f75f7762dbaf5a15c42432b9b0fd0579962bc792c7defa71b52c3e65e6
+lab	D:\WSL\compact\space-measurement\ntfs_layout.py	windows/inventory/sources/legacy-diagnostics/ntfs_layout.py	930	2f17b5378a07069470a0affb188edc96efcaaf9d6e6ce004b404b9833b171d4c
+lab	D:\WSL\defrag-test\alloc-of.ps1	windows/inventory/sources/legacy-diagnostics/alloc-of.ps1	339	d8b6f05009d75537948918d56192566a066e205ea2f50165ba2c6c212159ae4a
+lab	D:\WSL\defrag-test\vhdx-defrag.ps1	-	16097	d1875b2d4dc7a73670fc8a65b9fa55ac4ab3c3f8b0996d9510f5047b01354353
+guarded-disk-script	D:\WSL\fix-wsl-disk.ps1	windows/fix-wsl-disk.ps1	1207	aefb8e6fa8ada43c32368a676ce301afd0fd4c3b0605f080d015f523f5c1bcb2
+guarded-disk-script	D:\WSL\wsl-disk-layout.ps1	windows/wsl-disk-layout.ps1	1921	0997320d5d6484f55f86b075174caa1018b3f2859a3ea70001a6abff7ebb34f5
